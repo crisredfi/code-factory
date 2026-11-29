@@ -81,6 +81,25 @@ def drop_local_state(wt: Path, base: str, patterns: list[str]) -> list[str]:
     return sorted(set(paths))
 
 
+def unregistered_test_files(wt: Path, base: str, changed: list[str], rules: list[dict]) -> list[str]:
+    """Test files the branch adds that the build never compiles.
+
+    Some projects (Xcode with explicit file references) only build files listed in a project file, so a new test
+    file that is not listed passes the gate while it never runs. Each rule is {"files": glob, "project": path}:
+    every file the branch adds that matches the glob must appear by name in the project file.
+    """
+    import fnmatch
+    out = []
+    added = set(util.git(wt, "diff", "--name-only", "--diff-filter=A", f"origin/{base}...HEAD").split())
+    for rule in rules:
+        proj = wt / rule["project"]
+        text = proj.read_text(errors="replace") if proj.exists() else ""
+        for f in sorted(added):
+            if fnmatch.fnmatch(f, rule["files"]) and Path(f).name not in text:
+                out.append(f"{f} is a new test file that is not in {rule['project']}, so it is never built or run")
+    return out
+
+
 def run_gate(st: dict, cfg: dict) -> str:
     """Branch hygiene, protected paths, then the base checkout's checks script. Writes round-N/checks.md."""
     base = cfg["github"]["base_branch"]
@@ -115,6 +134,7 @@ def run_gate(st: dict, cfg: dict) -> str:
     if local_state:
         problems.append("commits local tool state: " + ", ".join(local_state) + ". The factory removes "
                         "these before the gate. Do not run git rm yourself.")
+    problems.extend(unregistered_test_files(wt, base, changed, cfg.get("test_registration", [])))
     checks = target(cfg) / cfg["checks_command"]
     output = ""
     if not checks.exists():
