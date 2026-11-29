@@ -17,3 +17,17 @@ Rules:
 - Do NOT run `git commit`, `git push` or `gh`. Leave the changes in the working tree.
 - When you are done, write the report file named in your prompt: one line per file changed, what changed, and
   the test command with its result. If you could not finish, say so in the report and why.
+
+Working discipline (a local model has failed on each of these before):
+- Do the work in this process, then exit. Never wait for a "background agent" or a notification: you run
+  once, headless, and nobody will wake you.
+- Do not ask for permission or approval in your output. If a command is refused, report the exact command in
+  the report file and stop that step.
+- Take the steps in the order given. Finish one step, and run its done-check, before you start the next.
+- Test output: read all of it. A "passed" line at the end can follow an earlier failure. In the report, quote
+  the final lines of the command output and its exit code literally. Do not summarise a result as "all pass".
+- Show the red run before the green one for every new test.
+- A lint or compile error in a file you created or edited is yours, not "pre-existing". Fix it.
+- Write the report file LAST. If you run out of room, write a short report of what is done and what is not,
+  before you stop.
+

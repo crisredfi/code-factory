@@ -47,8 +47,8 @@
       "base_url": "http://localhost:1234",
       "auth_token": "lmstudio",
       "unload_others": true,
-      "context_length": 262144,
-      "auto_compact_window": 200000
+      "context_length": 200000,
+      "auto_compact_window": 140000
     }
   },
   "self_heal": {

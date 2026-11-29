@@ -208,7 +208,7 @@ class LocalLoading(Env):
                                          "loaded": ["qwen3.6-35b-a3b-splash"]})
         self.lm().ensure_loaded("qwen3.8-27b-splash")
         calls = [c for c in self.lms_calls() if c.startswith(("load", "unload"))]
-        self.assertEqual(calls, ["unload qwen3.6-35b-a3b-splash", "load qwen3.8-27b-splash -y -c 262144"])
+        self.assertEqual(calls, ["unload qwen3.6-35b-a3b-splash", "load qwen3.8-27b-splash -y -c 200000"])
         self.assertEqual(self.lms_loaded(), ["qwen3.8-27b-splash"])
 
     def test_load_passes_no_context_flag_when_unset(self):
