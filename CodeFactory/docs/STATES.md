@@ -35,7 +35,7 @@ QUEUED ──next──▶ INTAKE ──ACCEPT, risk≠HIGH (worktree created)�
    │                                                    │
    │                  CHANGES (rounds left) ───────────▶ BUILD (revise)
    │                                                    │
-   │       BLOCK / HIGH risk / rounds exhausted ───────▶ NEEDS_HUMAN
+   │       BLOCK / rounds exhausted ───────▶ NEEDS_HUMAN (HIGH risk waits at the merge)
    │                                                    │
    │       all PASS, risk ≤ auto_merge.max_risk ──────▶ MERGE_PENDING ──merge──▶ COMPLETE
    └─ NEEDS_HUMAN: feedback ──▶ BUILD with a fresh round budget

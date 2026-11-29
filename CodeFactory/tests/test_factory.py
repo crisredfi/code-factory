@@ -329,6 +329,51 @@ class FullFlow(Base):
         self.assertEqual(st["round_limit"], st["round"] + self.cfg_now()["max_rounds"])
         self.assertTrue((state.job_dir("issue-7") / "feedback-1.md").exists())
 
+    def test_high_risk_with_changes_requested_loops_instead_of_stopping(self):
+        self.write("issue-7", "intake.md", "DECISION: ACCEPT\nRISK: LOW\nSCOPE: small\n")
+        steps.apply("issue-7", self.cfg_now())
+        self.write("issue-7", "spec.md", "- [ ] AC-1: x\n")
+        steps.apply("issue-7", self.cfg_now())
+        self.commit_in_worktree("issue-7")
+        st = state.load_state("issue-7")
+        st["phase"], st["round"], st["gate"], st["state"] = "integrate", 1, None, "REVIEW"
+        state.save_state(st)
+        self.write("issue-7", "round-1/checks.md", "GATE: PASS\n")
+        for name in st["reviewers"]:
+            self.write("issue-7", f"round-1/review-{name}.md",
+                       "VERDICT: CHANGES\nRISK: HIGH\n" if name == "code" else "VERDICT: PASS\nRISK: LOW\n")
+        to, _ = steps.apply("issue-7", self.cfg_now())
+        self.assertEqual(to, "BUILD")
+
+    def test_all_pass_with_high_risk_still_needs_a_human(self):
+        st = state.load_state("issue-7")
+        st["state"], st["round"], st["round_limit"], st["risk"] = "REVIEW", 1, 3, "LOW"
+        state.save_state(st)
+        for name in st["reviewers"]:
+            self.write("issue-7", f"round-1/review-{name}.md",
+                       "VERDICT: PASS\nRISK: HIGH\n" if name == "security" else "VERDICT: PASS\nRISK: LOW\n")
+        from cf import decide
+        to, _ = decide.decide_review(state.load_state("issue-7"), self.cfg_now())
+        self.assertEqual(to, "NEEDS_HUMAN")
+
+    def test_gate_flags_new_test_file_missing_from_project(self):
+        from cf import gate
+        wt = Path(tempfile.mkdtemp())
+        run = lambda *a: subprocess.run(["git", *GIT_ID, *a], cwd=wt, check=True, capture_output=True)
+        run("init", "-q", "-b", "main")
+        (wt / "proj.txt").write_text("OldTests.swift\n")
+        run("add", "."); run("commit", "-q", "-m", "base"); run("update-ref", "refs/remotes/origin/main", "HEAD")
+        (wt / "AppTests").mkdir()
+        (wt / "AppTests/OldTests.swift").write_text("x"); (wt / "AppTests/NewTests.swift").write_text("x")
+        run("add", "."); run("commit", "-q", "-m", "tests")
+        rules = [{"files": "AppTests/*.swift", "project": "proj.txt"}]
+        problems = gate.unregistered_test_files(wt, "main", [], rules)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("NewTests.swift", problems[0])
+        (wt / "proj.txt").write_text("OldTests.swift\nNewTests.swift\n")
+        problems = gate.unregistered_test_files(wt, "main", [], rules)
+        self.assertEqual(problems, [])
+
     def test_merge_refused_when_not_pending(self):
         with self.assertRaises(util.FactoryError):
             lifecycle.merge_job(state.load_state("issue-7"), self.cfg_now(), dry=True)

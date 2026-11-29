@@ -204,8 +204,11 @@ def decide_review(st: dict, cfg: dict) -> tuple[str, str]:
         verdicts[name] = (v, r)
     worst = max(RISKS.index(r) for _, r in verdicts.values())
     st["risk"] = RISKS[max(worst, RISKS.index(st["risk"]) if st.get("risk") in RISKS else 0)]
-    if any(v == "BLOCK" or r == "HIGH" for v, r in verdicts.values()):
-        return "NEEDS_HUMAN", "a reviewer blocked or rated HIGH risk"
+    # Only BLOCK stops the loop for a human. HIGH risk is a property of the change (for example, it touches
+    # personal data), not a defect, so it must not stop every round. It is still checked against
+    # auto_merge.max_risk once every reviewer passes, so a HIGH change never merges without a human.
+    if any(v == "BLOCK" for v, _ in verdicts.values()):
+        return "NEEDS_HUMAN", "a reviewer blocked"
     changes = [n for n, (v, _) in verdicts.items() if v == "CHANGES"]
     if changes:
         if st["round"] >= st["round_limit"]:
