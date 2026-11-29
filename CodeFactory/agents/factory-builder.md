@@ -49,8 +49,14 @@ Write `build/plan.json`. No code yet.
      one specialist from the catalog, the criteria it covers, and the files it may touch.
    - `split`: the work is too big for one pull request, or it contains parts a human should review
      separately. Propose sub-issues instead of doing the work.
-4. Order subtasks with `depends_on`. Subtasks that touch the same file must be ordered, never parallel.
-5. Every acceptance criterion must be covered by exactly one subtask, or listed under `unassigned`
+4. **Size the subtasks for a small local coder.** The coders may run on a local model with a limited context.
+   Each subtask touches at most two files, plus their tests, and has one goal. Put in the `goal`: the exact files,
+   the symbols to add or change with their signatures, the existing example to copy, and one done-check (a named
+   test that must pass, or a command that must exit 0). A subtask that needs more than two files is split in
+   two, ordered with `depends_on`. Write tests in their own subtask that runs first, so the code subtask has a
+   red test to turn green.
+5. Order subtasks with `depends_on`. Subtasks that touch the same file must be ordered, never parallel.
+6. Every acceptance criterion must be covered by exactly one subtask, or listed under `unassigned`
    (see below). The controller does not check this yet, so you check it yourself before you finish.
 
 ```json

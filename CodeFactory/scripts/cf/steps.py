@@ -52,6 +52,18 @@ def _forget_stage(job_id: str) -> None:
         state.save_state(st)
 
 
+def _stub_missing_reports(job_id: str, wave: list[dict], out) -> None:
+    """A coder that exited without its report did not finish. Record that, so the builder reads a clear
+    failure for the subtask and not a missing file, and says so in build.md."""
+    for sub in wave:
+        report = state.job_dir(job_id) / "build" / "subtasks" / f"{sub['id']}.md"
+        if not report.exists():
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(f"STATUS: FAILED\nThe {sub['id']} coder exited without writing its report. "
+                              "Treat its edits in the worktree as unverified.\n")
+            out(f"  {sub['id']}: no report written, marked FAILED")
+
+
 def step_build(job_id: str, cfg: dict, dry: bool, out) -> None:
     st = state.load_state(job_id)
     if st.get("phase") in (None, "plan"):
@@ -68,6 +80,8 @@ def step_build(job_id: str, cfg: dict, dry: bool, out) -> None:
         for n, wave in enumerate(waves(plan["subtasks"]), 1):
             out(f"  wave {n}: {', '.join(s['id'] for s in wave)}")
             agents.execute(job_id, agents.subtask_items(plan, wave, cfg, st), cfg, dry, out)
+            if not dry:
+                _stub_missing_reports(job_id, wave, out)
         if dry:
             return
         st = state.load_state(job_id)  # the subtask runs recorded their markers on disk; keep them

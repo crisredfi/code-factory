@@ -68,5 +68,7 @@ Then sections, in this order:
 - DIFFICULTY: HARD when the change needs deep reasoning about existing code: concurrency, security-sensitive
   logic, a non-obvious bug in a large module, a cross-cutting refactor, or a protocol or parser. NORMAL for
   everything else, including ordinary features and small fixes. A HARD job is coded by a stronger model, so
-  do not mark a job HARD just because it is large.
+  do not mark a job HARD just because it is large. Also mark a job HARD when it spans several layers (for
+  example app state, a view and the send path) or touches more than about four files, because the weaker
+  default coding model has failed on those.
 - When you are done, reply with one line: the `DECISION:` line.
