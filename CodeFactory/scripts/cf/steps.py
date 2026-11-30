@@ -37,6 +37,10 @@ def apply(job_id: str, cfg: dict) -> tuple[str, str]:
             state.set_state(state.load_state(job_id), "NEEDS_HUMAN", f"auto-merge failed: {e}")
             return "NEEDS_HUMAN", f"auto-merge failed: {e}"
         return "COMPLETE", f"auto-merged {url}"
+    if to == "NEEDS_HUMAN" and st.get("awaiting_merge_approval"):
+        # Every review passed and only the risk limit stops the merge. Open the PR now, so the human has
+        # something to look at and `merge` has a PR to merge. A failure leaves the job in REVIEW to retry.
+        note = f"{note}; PR {lifecycle.publish_pr(st, cfg)}"
     state.set_state(st, to, note)
     return to, note
 
