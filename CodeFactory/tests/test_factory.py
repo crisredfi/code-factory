@@ -356,6 +356,37 @@ class FullFlow(Base):
         to, _ = decide.decide_review(state.load_state("issue-7"), self.cfg_now())
         self.assertEqual(to, "NEEDS_HUMAN")
 
+    def test_all_pass_above_risk_limit_opens_the_pr_before_parking(self):
+        st = state.load_state("issue-7")
+        st["state"], st["round"], st["round_limit"], st["risk"] = "REVIEW", 1, 3, "LOW"
+        state.save_state(st)
+        for name in st["reviewers"]:
+            self.write("issue-7", f"round-1/review-{name}.md",
+                       "VERDICT: PASS\nRISK: HIGH\n" if name == "security" else "VERDICT: PASS\nRISK: LOW\n")
+        calls = []
+        real = lifecycle.publish_pr
+        lifecycle.publish_pr = lambda s, c: calls.append(s["job_id"]) or "https://x/pull/1"
+        try:
+            to, note = steps.apply("issue-7", self.cfg_now())
+        finally:
+            lifecycle.publish_pr = real
+        self.assertEqual(to, "NEEDS_HUMAN")
+        self.assertEqual(calls, ["issue-7"])
+        self.assertIn("PR https://x/pull/1", note)
+
+    def test_changes_requested_does_not_open_a_pr(self):
+        st = state.load_state("issue-7")
+        st["state"], st["round"], st["round_limit"], st["risk"] = "REVIEW", 1, 3, "LOW"
+        state.save_state(st)
+        for name in st["reviewers"]:
+            self.write("issue-7", f"round-1/review-{name}.md", "VERDICT: BLOCK\nRISK: HIGH\n" if name == "code" else "VERDICT: PASS\nRISK: LOW\n")
+        lifecycle.publish_pr = lambda s, c: (_ for _ in ()).throw(AssertionError("must not publish"))
+        try:
+            to, _ = steps.apply("issue-7", self.cfg_now())
+        finally:
+            import importlib; importlib.reload(lifecycle)
+        self.assertEqual(to, "NEEDS_HUMAN")
+
     def test_gate_flags_new_test_file_missing_from_project(self):
         from cf import gate
         wt = Path(tempfile.mkdtemp())

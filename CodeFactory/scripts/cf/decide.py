@@ -202,6 +202,7 @@ def decide_review(st: dict, cfg: dict) -> tuple[str, str]:
         if v not in REVIEW_VERDICTS or r not in RISKS:
             raise FactoryError(f"review-{name}.md needs 'VERDICT: PASS | CHANGES | BLOCK' and 'RISK: LOW | MEDIUM | HIGH'")
         verdicts[name] = (v, r)
+    st["awaiting_merge_approval"] = False
     worst = max(RISKS.index(r) for _, r in verdicts.values())
     st["risk"] = RISKS[max(worst, RISKS.index(st["risk"]) if st.get("risk") in RISKS else 0)]
     # Only BLOCK stops the loop for a human. HIGH risk is a property of the change (for example, it touches
@@ -222,6 +223,7 @@ def decide_review(st: dict, cfg: dict) -> tuple[str, str]:
     limit = RISKS.index(cfg["auto_merge"]["max_risk"])
     if RISKS.index(st["risk"]) <= limit:
         return "MERGE_PENDING", f"all reviews PASS, risk {st['risk']}"
+    st["awaiting_merge_approval"] = True  # every review passed: the job is done, only the merge needs a human
     return "NEEDS_HUMAN", f"risk {st['risk']} is above auto_merge.max_risk {cfg['auto_merge']['max_risk']}"
 
 
