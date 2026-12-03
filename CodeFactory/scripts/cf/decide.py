@@ -50,8 +50,27 @@ def decide_spec(st: dict, cfg: dict) -> tuple[str, str]:
     criteria = re.findall(r"^\s*-\s\[\s\]\s+\S", doc, re.MULTILINE)
     if not criteria:
         raise FactoryError("spec.md needs at least one '- [ ]' acceptance criterion")
+    archived = _archive_stale_build(st)
     st["round"], st["round_limit"], st["phase"] = 1, cfg["max_rounds"], "plan"
-    return "BUILD", f"spec has {len(criteria)} acceptance criteria"
+    note = f"spec has {len(criteria)} acceptance criteria"
+    return "BUILD", note + (f"; kept the earlier build in {archived}/" if archived else "")
+
+
+def _archive_stale_build(st: dict) -> str | None:
+    """A spec that passes starts a fresh build. A job that came back to SPEC (a human approved it before the
+    spec, or sent it back) still holds the earlier build's run markers and files. Left in place, the new
+    build skips every step as already done and reads the old build.md, so a BLOCKED build is read as the
+    new result and the job is parked again in the same second. Forget the markers and move the files aside."""
+    d = state.job_dir(st["job_id"])
+    st["done"] = [k for k in st.get("done", []) if not k.startswith("BUILD|")]
+    stale = [p for p in [d / "build.md", d / "build", *sorted(d.glob("round-*"))] if p.exists()]
+    if not stale:
+        return None
+    name = f"archive-{util.stamp()}"
+    (d / name).mkdir()
+    for p in stale:
+        p.rename(d / name / p.name)
+    return name
 
 
 def validate_plan(job_id: str, cfg: dict) -> dict:

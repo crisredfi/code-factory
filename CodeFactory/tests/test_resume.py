@@ -198,3 +198,47 @@ class DirtyTreeIgnoresLocalState(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FreshBuildAfterSpec(Base):
+    """issue-539: the pre-spec approval sent the job back to SPEC, but the old BLOCKED build.md and the BUILD run
+    markers stayed. The new build skipped every step and parked the job again in the same second."""
+
+    def test_a_passing_spec_clears_the_earlier_build(self):
+        from cf import decide
+        st = state.new_state("issue-8", 8, "t", "", ["factory"], self.cfg, 1)
+        st.update(state="SPEC", round=1, phase="integrate", done=[
+            "SPEC|integrate|1|spec", "BUILD|plan|1|build-plan", "BUILD|subtasks|1|sub-s1", "BUILD|integrate|1|build-integrate"])
+        state.save_state(st)
+        d = state.job_dir("issue-8")
+        (d / "build" / "subtasks").mkdir(parents=True, exist_ok=True)
+        (d / "build" / "subtasks" / "s1.md").write_text("SUBTASK: s1 · STATUS: failed\n")
+        (d / "round-1").mkdir()
+        (d / "round-1" / "checks.md").write_text("old\n")
+        (d / "build.md").write_text("STATUS: BLOCKED\n")
+        (d / "spec.md").write_text("- [ ] one criterion\n")
+
+        after = state.load_state("issue-8")  # apply() saves what the decider changed on this object
+        to, note = decide.decide_spec(after, self.cfg)
+
+        self.assertEqual(to, "BUILD")
+        self.assertEqual(after["done"], ["SPEC|integrate|1|spec"], "only the BUILD markers are forgotten")
+        self.assertEqual(after["phase"], "plan")
+        self.assertFalse((d / "build.md").exists(), "the stale build.md must not be read as the new result")
+        self.assertFalse((d / "build").exists())
+        self.assertFalse((d / "round-1").exists())
+        kept = list(d.glob("archive-*/build.md"))
+        self.assertEqual(len(kept), 1, "the old build is archived, not deleted")
+        self.assertIn("STATUS: BLOCKED", kept[0].read_text())
+        self.assertTrue((d / "spec.md").exists())
+
+    def test_a_first_build_has_nothing_to_archive(self):
+        from cf import decide
+        st = state.new_state("issue-7", 7, "t", "", ["factory"], self.cfg, 1)
+        st.update(state="SPEC", phase="plan")
+        state.save_state(st)
+        d = state.job_dir("issue-7")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "spec.md").write_text("- [ ] one criterion\n")
+        decide.decide_spec(state.load_state("issue-7"), self.cfg)
+        self.assertEqual(list(d.glob("archive-*")), [])
