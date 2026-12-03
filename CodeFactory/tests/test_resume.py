@@ -187,6 +187,39 @@ class HoldRelease(Base):
             lifecycle.hold_job(st, True)
 
 
+    def _held_job(self, jid, worktree):
+        st = state.new_state(jid, 1, "t", "", ["factory"], self.cfg, 1)
+        st.update(state="HELD", phase="revise", round=6, worktree=worktree,
+                  done=["BUILD|plan|1|build-plan", "INTAKE|None|0|intake"])
+        state.save_state(st)
+        d = state.job_dir(jid)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "build.md").write_text("STATUS: BLOCKED\n")
+        return state.load_state(jid)
+
+    def test_release_resets_a_job_whose_worktree_is_gone(self):
+        from cf import lifecycle
+        st = self._held_job("issue-31", str(self.tmp / "no-such-worktree"))
+        lifecycle.hold_job(st, False)
+        st = state.load_state("issue-31")
+        self.assertEqual(st["state"], "QUEUED")
+        self.assertIsNone(st["worktree"])
+        self.assertIsNone(st["phase"])
+        self.assertEqual((st["round"], st["done"]), (0, []))
+        self.assertFalse((state.job_dir("issue-31") / "build.md").exists())
+        self.assertEqual(len(list(state.job_dir("issue-31").glob("archive-*/build.md"))), 1, "moved aside, not deleted")
+
+    def test_release_keeps_a_job_whose_worktree_exists(self):
+        from cf import lifecycle
+        wt = self.tmp / "real-worktree"
+        wt.mkdir()
+        st = self._held_job("issue-32", str(wt))
+        lifecycle.hold_job(st, False)
+        st = state.load_state("issue-32")
+        self.assertEqual((st["state"], st["phase"], st["round"]), ("QUEUED", "revise", 6))
+        self.assertTrue((state.job_dir("issue-32") / "build.md").exists())
+
+
 class DirtyTreeIgnoresLocalState(Base):
     def test_untracked_local_state_is_not_uncommitted_work(self):
         from cf import gate

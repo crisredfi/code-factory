@@ -53,7 +53,12 @@ def ensure_worktree(st: dict, cfg: dict) -> Path:
     base = cfg["github"]["base_branch"]
     util.git(target(cfg), "fetch", "origin", base)
     wt.parent.mkdir(parents=True, exist_ok=True)
-    util.git(target(cfg), "worktree", "add", "-b", st["branch"], str(wt), f"origin/{base}")
+    repo = target(cfg)
+    if util.git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{st['branch']}", check=False).strip():
+        # A branch from an earlier run is left over (its worktree was removed). Keep it under another name,
+        # so the new run starts from the base branch and no earlier work is lost.
+        util.git(repo, "branch", "-m", st["branch"], f"{st['branch']}-old-{util.stamp()}")
+    util.git(repo, "worktree", "add", "-b", st["branch"], str(wt), f"origin/{base}")
     st["worktree"] = str(wt)
     return wt
 

@@ -387,6 +387,19 @@ class FullFlow(Base):
             import importlib; importlib.reload(lifecycle)
         self.assertEqual(to, "NEEDS_HUMAN")
 
+    def test_a_leftover_branch_is_kept_under_another_name_when_the_worktree_is_remade(self):
+        from cf import gate
+        self.write("issue-7", "intake.md", "DECISION: ACCEPT\nRISK: LOW\nSCOPE: small\n")
+        steps.apply("issue-7", self.cfg_now())  # creates the worktree and branch
+        st = state.load_state("issue-7")
+        repo = gate.target(self.cfg_now())
+        util.git(repo, "worktree", "remove", "--force", st["worktree"])
+        gate.ensure_worktree(st, self.cfg_now())
+        self.assertTrue(Path(st["worktree"]).exists())
+        branches = util.git(repo, "branch", "--list", "factory/issue-7*").split()
+        self.assertIn(st["branch"], branches)
+        self.assertEqual(len([b for b in branches if "-old-" in b]), 1)
+
     def test_gate_flags_new_test_file_missing_from_project(self):
         from cf import gate
         wt = Path(tempfile.mkdtemp())
