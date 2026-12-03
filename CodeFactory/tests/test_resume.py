@@ -187,6 +187,39 @@ class HoldRelease(Base):
             lifecycle.hold_job(st, True)
 
 
+    def _held_job(self, jid, worktree):
+        st = state.new_state(jid, 1, "t", "", ["factory"], self.cfg, 1)
+        st.update(state="HELD", phase="revise", round=6, worktree=worktree,
+                  done=["BUILD|plan|1|build-plan", "INTAKE|None|0|intake"])
+        state.save_state(st)
+        d = state.job_dir(jid)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "build.md").write_text("STATUS: BLOCKED\n")
+        return state.load_state(jid)
+
+    def test_release_resets_a_job_whose_worktree_is_gone(self):
+        from cf import lifecycle
+        st = self._held_job("issue-31", str(self.tmp / "no-such-worktree"))
+        lifecycle.hold_job(st, False)
+        st = state.load_state("issue-31")
+        self.assertEqual(st["state"], "QUEUED")
+        self.assertIsNone(st["worktree"])
+        self.assertIsNone(st["phase"])
+        self.assertEqual((st["round"], st["done"]), (0, []))
+        self.assertFalse((state.job_dir("issue-31") / "build.md").exists())
+        self.assertEqual(len(list(state.job_dir("issue-31").glob("archive-*/build.md"))), 1, "moved aside, not deleted")
+
+    def test_release_keeps_a_job_whose_worktree_exists(self):
+        from cf import lifecycle
+        wt = self.tmp / "real-worktree"
+        wt.mkdir()
+        st = self._held_job("issue-32", str(wt))
+        lifecycle.hold_job(st, False)
+        st = state.load_state("issue-32")
+        self.assertEqual((st["state"], st["phase"], st["round"]), ("QUEUED", "revise", 6))
+        self.assertTrue((state.job_dir("issue-32") / "build.md").exists())
+
+
 class DirtyTreeIgnoresLocalState(Base):
     def test_untracked_local_state_is_not_uncommitted_work(self):
         from cf import gate
@@ -198,3 +231,47 @@ class DirtyTreeIgnoresLocalState(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FreshBuildAfterSpec(Base):
+    """issue-539: the pre-spec approval sent the job back to SPEC, but the old BLOCKED build.md and the BUILD run
+    markers stayed. The new build skipped every step and parked the job again in the same second."""
+
+    def test_a_passing_spec_clears_the_earlier_build(self):
+        from cf import decide
+        st = state.new_state("issue-8", 8, "t", "", ["factory"], self.cfg, 1)
+        st.update(state="SPEC", round=1, phase="integrate", done=[
+            "SPEC|integrate|1|spec", "BUILD|plan|1|build-plan", "BUILD|subtasks|1|sub-s1", "BUILD|integrate|1|build-integrate"])
+        state.save_state(st)
+        d = state.job_dir("issue-8")
+        (d / "build" / "subtasks").mkdir(parents=True, exist_ok=True)
+        (d / "build" / "subtasks" / "s1.md").write_text("SUBTASK: s1 · STATUS: failed\n")
+        (d / "round-1").mkdir()
+        (d / "round-1" / "checks.md").write_text("old\n")
+        (d / "build.md").write_text("STATUS: BLOCKED\n")
+        (d / "spec.md").write_text("- [ ] one criterion\n")
+
+        after = state.load_state("issue-8")  # apply() saves what the decider changed on this object
+        to, note = decide.decide_spec(after, self.cfg)
+
+        self.assertEqual(to, "BUILD")
+        self.assertEqual(after["done"], ["SPEC|integrate|1|spec"], "only the BUILD markers are forgotten")
+        self.assertEqual(after["phase"], "plan")
+        self.assertFalse((d / "build.md").exists(), "the stale build.md must not be read as the new result")
+        self.assertFalse((d / "build").exists())
+        self.assertFalse((d / "round-1").exists())
+        kept = list(d.glob("archive-*/build.md"))
+        self.assertEqual(len(kept), 1, "the old build is archived, not deleted")
+        self.assertIn("STATUS: BLOCKED", kept[0].read_text())
+        self.assertTrue((d / "spec.md").exists())
+
+    def test_a_first_build_has_nothing_to_archive(self):
+        from cf import decide
+        st = state.new_state("issue-7", 7, "t", "", ["factory"], self.cfg, 1)
+        st.update(state="SPEC", phase="plan")
+        state.save_state(st)
+        d = state.job_dir("issue-7")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "spec.md").write_text("- [ ] one criterion\n")
+        decide.decide_spec(state.load_state("issue-7"), self.cfg)
+        self.assertEqual(list(d.glob("archive-*")), [])

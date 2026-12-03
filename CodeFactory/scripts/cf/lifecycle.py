@@ -136,8 +136,23 @@ def hold_job(st: dict, held: bool) -> None:
     else:
         if st["state"] != "HELD":
             raise FactoryError(f"{st['job_id']} is {st['state']}, not HELD")
-        state.set_state(st, "QUEUED", "released back to the queue")
+        note = "released back to the queue"
+        wt = st.get("worktree")
+        if wt and not Path(wt).exists():
+            note += "; its worktree is gone, so the job starts again from intake"
+            reset_stale_run(st)
+        state.set_state(st, "QUEUED", note)
     state.render_board()
+
+
+def reset_stale_run(st: dict) -> None:
+    """A held job whose worktree was removed cannot continue its old run: the agents would start in a directory
+    that does not exist. Forget the run (worktree, phase, rounds, step markers) and move its stage files aside,
+    so the job runs again from intake. Nothing is deleted: the files go to an archive folder, and the branch is
+    kept under another name when a new worktree is made (see gate.ensure_worktree)."""
+    from .decide import _archive_stale_build
+    _archive_stale_build(st)  # also forgets the BUILD step markers and moves build.md, build/ and round-*/ aside
+    st.update(worktree=None, phase=None, round=0, gate=None, done=[], error_streak=0, last_error=None)
 
 
 def feedback_job(st: dict, cfg: dict, text: str) -> None:
