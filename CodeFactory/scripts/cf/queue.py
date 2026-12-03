@@ -125,6 +125,9 @@ def resume_answered(cfg: dict) -> list[str]:
             (d / "intake.md").rename(d / f"intake-{k}.md")
         st["answered"] = False
         st["phase"] = None
+        # The intake run is recorded as done. Without forgetting it, the new intake is skipped as "already done in
+        # this round" and the job errors on a missing intake.md, because the old one was just moved aside.
+        st["done"] = [k for k in st.get("done", []) if not k.startswith("INTAKE|")]
         state.set_state(st, "INTAKE", "author answered the questions")
         active += 1
         resumed.append(st["job_id"])

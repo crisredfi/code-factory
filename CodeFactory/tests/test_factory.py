@@ -591,6 +591,21 @@ class Answers(Base):
         self.assertEqual(queue.resume_answered(self.cfg_now()), [])
         self.assertEqual(state.load_state("issue-32")["state"], "NEEDS_INFO")
 
+    def test_resume_forgets_the_intake_marker_so_intake_runs_again(self):
+        q = c("factory", "<!-- factory -->\nq", "2026-01-01T10:00:00Z")
+        self.sync([issue_with_comments(35, "alice", [q])])
+        st = state.load_state("issue-35")
+        state.set_state(st, "INTAKE", "t")
+        state.set_state(st, "NEEDS_INFO", "t")
+        st = state.load_state("issue-35")
+        st.update(answered=True, done=["INTAKE|None|0|intake", "BUILD|plan|1|build-plan"])
+        state.save_state(st)
+        (paths.JOBS / "issue-35" / "intake.md").write_text("DECISION: NEEDS-INFO\n")
+        self.assertEqual(queue.resume_answered(self.cfg_now()), ["issue-35"])
+        st = state.load_state("issue-35")
+        self.assertEqual(st["done"], ["BUILD|plan|1|build-plan"], "only the INTAKE marker is forgotten")
+        self.assertTrue((paths.JOBS / "issue-35" / "intake-1.md").exists())
+
     def test_intake_prompt_reads_earlier_answers(self):
         self.sync([issue_with_comments(34, "alice", [])])
         st = state.load_state("issue-34")
