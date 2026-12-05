@@ -4,9 +4,12 @@ Each function validates the move, performs its side effects through github.py, a
 """
 from __future__ import annotations
 
+import datetime as dt
+import re
+import shutil
 from pathlib import Path
 
-from . import gate, github, reviewers, state, util
+from . import gate, github, paths, reviewers, state, util
 from .decide import validate_split
 from .model import PRIORITIES, PARKABLE
 from .util import FactoryError, waves
@@ -215,3 +218,52 @@ def set_reviewers(job_id: str, cfg: dict, names: list[str] | None) -> list[str]:
     st["reviewers"] = reviewers.review_names(st, cfg)  # validates names; always-on reviewers are kept
     state.save_state(st)
     return st["reviewers"]
+
+
+def parse_age(text: str) -> dt.timedelta:
+    """'7d', '12h' or '30m' as a timedelta."""
+    m = re.fullmatch(r"(\d+)([dhm])", text.strip())
+    if not m:
+        raise FactoryError(f"bad age {text!r}: use a number and d, h or m, for example 7d")
+    return dt.timedelta(**{{"d": "days", "h": "hours", "m": "minutes"}[m.group(2)]: int(m.group(1))})
+
+
+def prune_jobs(older_than: str, dry: bool) -> list[str]:
+    """Take COMPLETE jobs that finished more than `older_than` ago off the board. Each job folder is moved to
+    archive/jobs/ (nothing is deleted) and its row leaves the index. Branches, worktrees and PRs are not touched.
+    A job is kept while an unfinished job names it as its parent or blocker."""
+    cutoff = dt.datetime.now(dt.timezone.utc) - parse_age(older_than)
+    rows = state.load_index()["jobs"]
+    needed = set()
+    for r in rows.values():
+        st = state.load_state(r["job_id"])
+        if st["state"] not in ("COMPLETE", "REJECTED"):
+            needed.update(st.get("blocked_by") or [])
+            if st.get("parent"):
+                needed.add(st["parent"])
+    out = []
+    for job_id, r in sorted(rows.items(), key=lambda kv: kv[1]["issue"]):
+        if r["state"] != "COMPLETE":
+            continue
+        st = state.load_state(job_id)
+        done = dt.datetime.fromisoformat(st["updated_at"].replace("Z", "+00:00"))
+        if done > cutoff:
+            continue
+        if job_id in needed or st["issue"] in needed:
+            out.append(f"{job_id}: kept, an unfinished job refers to it")
+            continue
+        out.append(f"{job_id}: {'would archive' if dry else 'archived'} ({st['updated_at']}) {st['title']}")
+        if dry:
+            continue
+        dest = paths.ARCHIVE / "jobs" / job_id
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            dest = dest.with_name(f"{job_id}-{util.now().replace(':', '')}")
+        shutil.move(str(state.job_dir(job_id)), str(dest))
+        with state.LOCK:
+            idx = state.load_index()
+            idx["jobs"].pop(job_id, None)
+            state.write_index(idx)
+    if not dry:
+        state.render_board()
+    return out
