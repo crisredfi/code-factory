@@ -264,8 +264,16 @@ def stage_items(key: str, cfg: dict, st: dict, phase: str | None = None) -> list
         output = "build/plan.json" if phase == "plan" else "build.md"
         return [{"agent": stage["agent"], "model": stage["model"], "tag": f"build-{phase}", "stage": "build",
                  "output": output, "extra": notes[phase]}]
+    extra = PART_NOTE if key == "spec" and st.get("parent") else ""
     return [{"agent": stage["agent"], "model": stage["model"], "tag": key, "stage": key,
-             "output": {"intake": "intake.md", "spec": "spec.md"}[key], "extra": ""}]
+             "output": {"intake": "intake.md", "spec": "spec.md"}[key], "extra": extra}]
+
+
+PART_NOTE = ("This issue is one part of a larger issue that was split on purpose because the whole was too big. "
+             "Write exactly the acceptance criteria the issue lists, one for each, keeping their order. Sharpen "
+             "the wording if you must, but do not add criteria and do not split one into several. Tests, docs and "
+             "manual checks belong in the test plan and docs sections, not in extra criteria. Never write more than "
+             "8 criteria.")
 
 
 FINDING = re.compile(r"^\s*[-*]\s*\[must\]\s*(.+)$", re.I)
