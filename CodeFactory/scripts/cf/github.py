@@ -27,9 +27,9 @@ def fetch_issues(cfg: dict) -> list[dict]:
     return json.loads(util.gh(*cmd))
 
 
-def create_issue(cfg: dict, title: str, body: str) -> int:
-    url = util.gh("issue", "create", "--title", title, "--body", body,
-                  "--label", cfg["github"]["queue_label"], *_in_repo()).strip()
+def create_issue(cfg: dict, title: str, body: str, labels: list[str] | None = None) -> int:
+    flags = [x for label in (labels or [cfg["github"]["queue_label"]]) for x in ("--label", label)]
+    url = util.gh("issue", "create", "--title", title, "--body", body, *flags, *_in_repo()).strip()
     return int(url.rstrip("/").split("/")[-1])
 
 

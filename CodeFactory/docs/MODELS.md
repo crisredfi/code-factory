@@ -143,3 +143,21 @@ attempt is stuck, the stage raises `StuckAgent`, and the job moves to NEEDS_HUMA
 ## Stuck-run snapshots
 
 When a run turns SUSPECT, and again just before it is killed, the watchdog writes a snapshot next to the run's log, `<log>.snapshot.txt`: the process tree with states, its network connections (`lsof`) and a 2-second stack `sample` of the root process. A run that hung at launch (an unanswered permission prompt, a blocked network call) then leaves evidence of what it waited on. Snapshots are best effort: a failing tool is noted in the file and never stops the watchdog.
+
+## 4c. Auto-split of oversized specs, and scratch logs
+
+**Auto-split** (`scripts/cf/autosplit.py`, config `auto_split`: `enabled` true, `max_criteria` 8, `criteria_per_part` 4).
+When the spec writer's `spec.md` has more than `max_criteria` acceptance criteria, the job is not built. The factory cuts
+the criteria into consecutive, balanced parts, creates one GitHub issue per part from the spec's own text (goal,
+platform rules, the part's criteria in full, test plan, out of scope), chains them with `Parent: #N` and
+`Depends on: #prev`, queues them as P0 at the top of the queue, and turns the original issue into an epic (tracking
+list in its body, `epic` label). The job goes to `WAITING_CHILDREN` and completes when every part is complete. No
+person reviews the split. A part is never split again. If creating the issues fails halfway, a retry continues where it
+stopped and creates no duplicates.
+
+**Scratch logs.** Agents write command output to `.factory-logs/` inside the worktree. The gate ignores that folder and
+files named `build-*.txt` and `build-*.log`, so a log left in the worktree root no longer fails the gate as
+"uncommitted changes".
+
+**HIGH risk.** `intake.high_risk_needs_human` (default true) stops a HIGH-risk job for a person before the spec. Set it
+to false to let the job go on. Auto-merge is separate and still capped by `auto_merge.max_risk`.
