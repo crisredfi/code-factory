@@ -50,7 +50,7 @@ def _forget_stage(job_id: str) -> None:
     and a coder that ran again would apply them twice. Only the orchestrator's run is retried."""
     st = state.load_state(job_id)
     prefix = f"{st['state']}|{st.get('phase')}|{st.get('round')}|"
-    kept = [k for k in st.get("done", []) if not k.startswith(prefix) or k.endswith("|revise-code")]
+    kept = [k for k in st.get("done", []) if not k.startswith(prefix) or k.rsplit("|", 1)[-1].startswith("revise-code")]
     if len(kept) != len(st.get("done", [])):
         st["done"] = kept
         state.save_state(st)

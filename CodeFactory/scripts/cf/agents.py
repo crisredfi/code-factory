@@ -49,6 +49,14 @@ def build_prompt(st: dict, cfg: dict, agent: str, output_rel: str, extra: str = 
     return "\n".join(lines) + "\n"
 
 
+def runner_env(cfg: dict, env: dict) -> dict:
+    """Add the config's `runner.env` (plain name/value pairs, for example a project's test-skip switches)
+    to an agent's environment. The config wins over the shell."""
+    out = dict(env)
+    out.update({k: str(v) for k, v in cfg.get("runner", {}).get("env", {}).items()})
+    return out
+
+
 def run_agent(prompt: str, model: str, cwd, log: Path, cfg: dict, dry: bool,
               env: dict | None = None, watch: dict | None = None, job_dir: Path | None = None) -> str:
     """Run one `claude -p` agent. Raises watchdog.Stuck if the watchdog killed it for making no progress.
@@ -79,11 +87,13 @@ def _run_stage_once(job_id: str, it: dict, spec: str, prompt: str, cwd, log: Pat
         cloud_env = dict(os.environ)
         cloud_env.pop(models.COMPACT_ENV, None)
         cloud_env.pop(models.WINDOW_ENV, None)
-        return run_agent(prompt, spec, cwd, log, cfg, dry, env=cloud_env, watch=watch, job_dir=watch["job_dir"])
+        return run_agent(prompt, spec, cwd, log, cfg, dry, env=runner_env(cfg, cloud_env), watch=watch,
+                         job_dir=watch["job_dir"])
     with models.local_turn(cfg, spec, log=lambda msg: out(f"  {it['tag']}: {msg}")) as lm:
         watch |= {"local": True, "local_up": lm.healthy}
         return run_agent(prompt, models.local_key(spec), cwd, log, cfg, dry,
-                         env=lm.child_env(dict(os.environ)), watch=watch, job_dir=watch["job_dir"])
+                         env=runner_env(cfg, lm.child_env(dict(os.environ))), watch=watch,
+                         job_dir=watch["job_dir"])
 
 
 def _note_heal(job_id: str, text: str) -> None:
@@ -150,7 +160,8 @@ def execute(job_id: str, items: list[dict], cfg: dict, dry: bool, out=print) -> 
         todo.append(it)
 
     failures, stuck = [], None
-    with cf.ThreadPoolExecutor(max_workers=max(1, cfg["max_parallel_subtasks"])) as ex:
+    workers = 1 if any(it.get("sequential") for it in todo) else max(1, cfg["max_parallel_subtasks"])
+    with cf.ThreadPoolExecutor(max_workers=workers) as ex:  # sequential items share one worktree: one at a time
         futs = {ex.submit(one, it): it for it in todo}
         for fut in cf.as_completed(futs):
             it = futs[fut]
@@ -245,7 +256,7 @@ def stage_items(key: str, cfg: dict, st: dict, phase: str | None = None) -> list
                           "write STATUS: BLOCKED with the reason. Do NOT push and do NOT open a PR: the factory does "
                           "both after the gate and reviewers pass. Then write build.md with STATUS: READY or BLOCKED."
                           + LOCAL_FIX),
-            "revise": (f"Phase: revise-commit. The coder changed the code for this round (see build/revise-code.md). "
+            "revise": (f"Phase: revise-commit. The coders changed the code for this round (see build/revise-code*.md). "
                        f"Check those changes against the findings: {_findings_text(st)} Run "
                        "the tests. Do NOT write product code yourself. If the fix is complete, commit. Do NOT push and "
                        "do NOT open a PR. Then write build.md with STATUS: READY or BLOCKED." + LOCAL_FIX),
@@ -257,15 +268,65 @@ def stage_items(key: str, cfg: dict, st: dict, phase: str | None = None) -> list
              "output": {"intake": "intake.md", "spec": "spec.md"}[key], "extra": ""}]
 
 
+FINDING = re.compile(r"^\s*[-*]\s*\[must\]\s*(.+)$", re.I)
+
+
+def open_findings(st: dict) -> list[str]:
+    """The `[must]` findings of the latest findings round, one string per finding (a bullet and its continuation
+    lines). A review that says CHANGES_REQUESTED lists what must change as `- [must] ...` bullets."""
+    n = findings_round(st)
+    if n is None:
+        return []
+    out = []
+    for f in sorted((state.job_dir(st["job_id"]) / f"round-{n}").glob("review-*.md")):
+        cur = None
+        for line in f.read_text().splitlines():
+            m = FINDING.match(line)
+            if m:
+                cur = [f"({f.stem.replace('review-', '')}) {m.group(1).strip()}"]
+                out.append(cur)
+            elif cur is not None and line.strip() and not line.lstrip().startswith(("- [", "## ", "# ")):
+                cur.append(line.strip())
+            else:
+                cur = None
+    return [" ".join(parts) for parts in out]
+
+
+def _revise_extra(st: dict, which: str) -> str:
+    return (f"Phase: revise. {which} Read the feedback-*.md files too: a human's instructions win. "
+            "Fix what is asked and nothing else. Edit the code in the worktree. Do NOT commit, push or open a PR: the "
+            "orchestrator does that. Run only the tests that cover your change (the narrowest filter), once. "
+            "Then write your report file: one line per file you changed, saying what changed, and the test "
+            "command you ran.")
+
+
 def coder_items(st: dict, cfg: dict) -> list[dict]:
-    """The revise coder: writes the code that the round's checks and reviews ask for. Runs on the coding model."""
+    """The revise coders: they write the code that the round's checks and reviews ask for, on the coding model.
+
+    When the latest reviews list several `[must]` findings, each one gets its own coder, run one after the other
+    (they share one worktree), so a coder that stops early costs one finding and not the whole round. With no
+    such findings (a failed gate, a human's feedback) there is one coder, as before. At most
+    `revise.max_coders` coders run (default 5); extra findings are grouped onto the last one."""
     fallback = cfg["stages"]["build"]["model"]
-    return [{"agent": "factory-coder", "model": coding_model(st, cfg, fallback), "tag": "revise-code",
-             "stage": "specialists", "output": "build/revise-code.md",
-             "extra": (f"Phase: revise. {_findings_text(st)} Read the feedback-*.md files too: a human's instructions win. "
-                       "Fix what the findings ask and nothing else. Edit the code in the worktree. Do NOT commit, push or open a PR: the "
-                       "orchestrator does that. Then write build/revise-code.md: one line per file you changed, saying "
-                       "what changed, and the test command you ran.")}]
+    model = coding_model(st, cfg, fallback)
+    base = {"agent": "factory-coder", "model": model, "stage": "specialists"}
+    findings = open_findings(st)
+    if len(findings) < 2:
+        return [base | {"tag": "revise-code", "output": "build/revise-code.md",
+                        "extra": _revise_extra(st, _findings_text(st))}]
+    cap = max(2, int(cfg.get("revise", {}).get("max_coders", 5)))
+    groups = [[f] for f in findings[:cap - 1]] + [findings[cap - 1:]]
+    groups = [g for g in groups if g]
+    items = []
+    for k, group in enumerate(groups, 1):
+        text = "\n".join(f"- {g}" for g in group)
+        which = (f"You are coder {k} of {len(groups)}. Fix ONLY these review findings (the full review is in "
+                 f"round-{findings_round(st)}/review-*.md if you need the context):\n{text}\n"
+                 "Other coders fix the other findings; do not touch them. Earlier coders' edits are already in the "
+                 "worktree.")
+        items.append(base | {"tag": f"revise-code-{k}", "output": f"build/revise-code-{k}.md",
+                             "extra": _revise_extra(st, which), "sequential": True})
+    return items
 
 
 def subtask_items(plan: dict, wave: list[dict], cfg: dict, st: dict) -> list[dict]:

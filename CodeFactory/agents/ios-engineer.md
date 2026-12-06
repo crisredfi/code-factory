@@ -54,3 +54,12 @@ NOTES: <trade-offs, anything the integrator must know>
 ```
 
 If you fail, say why precisely and what you tried. Do not write `done` unless the tests pass.
+
+Test discipline (a full suite costs minutes; a local model has wasted hours on repeats):
+- Run only the tests that cover your change: the narrowest filter the project's test runner offers (a single
+  suite, class or test), once per change. Do not run the project's full test suite, a full app test run or a
+  performance benchmark unless your instructions name it as the done-check.
+- Never re-run a command just to read its output differently. Run it once, write the output to a file under the
+  worktree (not `/tmp`), then search that file.
+- Keep each reply short. Think briefly, then act. If you are guessing at an API you cannot see, say so in the
+  report and stop that step instead of writing long speculation.

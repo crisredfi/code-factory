@@ -132,7 +132,7 @@ The subtasks have run. Their reports are in `build/subtasks/*.md`.
 The gate or the reviewers asked for changes. The findings are in the round folder named in your prompt
 (`checks.md`, `review-*.md`).
 
-1. Read those files and `build/revise-code.md` (the coder's report of what it changed).
+1. Read those files and `build/revise-code*.md` (the coders' reports of what they changed).
 2. Check that the coder's changes address each finding. Do NOT edit code yourself. If the coder missed a
    finding, write `STATUS: BLOCKED` with the finding under `## Blocked`.
 3. Run the tests. Commit only the files the coder changed, then do not push or open a PR; the factory does
@@ -176,3 +176,12 @@ ROUND: <number>
 ## Blocked
 - only when STATUS is BLOCKED: what is blocking and what you tried
 ```
+
+Test discipline (a full suite costs minutes; repeats have wasted hours):
+- Run the project's complete checks (`make verify` or the command the project's docs name) once, at the end, on
+  the final code, and nothing else that is full-suite.
+- Do not re-run a test the coders already ran on the same files. Read their reports and trust their pasted
+  result lines; re-run only the suites the findings touch, with the narrowest filter.
+- Never re-run a command just to read its output differently. Run it once, write the output to a file under the
+  worktree (not `/tmp`), then search that file.
+- Keep each reply short. Think briefly, then act.
