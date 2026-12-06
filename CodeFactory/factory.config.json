@@ -57,6 +57,8 @@
     "confirm_s": 60,
     "stuck_after_s": 900,
     "local_stuck_after_s": 1800,
+    "launch_grace_s": 300,
+    "launch_min_cpu_s": 0.3,
     "max_run_s": 5400,
     "max_retries": 2,
     "fallback_model": "",

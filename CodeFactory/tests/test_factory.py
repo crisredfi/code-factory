@@ -176,6 +176,12 @@ class ReviewerSelection(Base):
             config.set_value(self.cfg_now(), "reviewers.defaults", ["nope"])
         with self.assertRaises(util.FactoryError):
             config.set_value(self.cfg_now(), "runner.command", "rm")
+        config.set_value(self.cfg_now(), "self_heal.fallback_model", "claude-opus-5-5")
+        self.assertEqual(self.cfg_now()["self_heal"]["fallback_model"], "claude-opus-5-5")
+        config.set_value(self.cfg_now(), "self_heal.fallback_model", "local:some/model")
+        config.set_value(self.cfg_now(), "self_heal.fallback_model", "")
+        with self.assertRaises(util.FactoryError):
+            config.set_value(self.cfg_now(), "self_heal.fallback_model", "gpt-9")
         config.set_value(self.cfg_now(), "max_parallel_jobs", "4")
         self.assertEqual(self.cfg_now()["max_parallel_jobs"], 4)
 

@@ -101,6 +101,42 @@ class ParseCpuTime(unittest.TestCase):
         self.assertEqual(watchdog.parse_cputime("garbage"), 0.0)
 
 
+class LaunchHang(Judge):
+    """The rule for a run that never got going: almost no CPU and no change `launch_grace_s` after it started."""
+
+    HEAL_LAUNCH = {**HEAL, "launch_grace_s": 300, "launch_min_cpu_s": 0.3}
+
+    def test_a_run_that_never_got_going_is_stuck_at_the_grace_not_at_the_silence_limit(self):
+        w = self.make(self.HEAL_LAUNCH)
+        self.clock.now += 299
+        self.assertEqual(w.check()[0], "ACTIVE")
+        self.clock.now += 2
+        verdict, why = w.check()
+        self.assertEqual(verdict, "STUCK")
+        self.assertIn("never got going", why)
+
+    def test_a_run_that_used_real_cpu_early_is_never_judged_by_the_launch_rule(self):
+        w = self.make(self.HEAL_LAUNCH)
+        self.clock.now += 20
+        self.cpu[0] = 2.0
+        self.assertEqual(w.check()[0], "ACTIVE")
+        self.clock.now += 400  # silent now, but it did get going: only the normal silence limit applies
+        self.assertEqual(w.check()[0], "ACTIVE")
+
+    def test_a_file_change_counts_as_getting_going(self):
+        w = self.make(self.HEAL_LAUNCH)
+        self.clock.now += 20
+        self.fp[0] = "changed"
+        w.check()
+        self.clock.now += 400
+        self.assertEqual(w.check()[0], "ACTIVE")
+
+    def test_the_rule_is_off_without_launch_grace_s(self):
+        w = self.make(HEAL)
+        self.clock.now += 800
+        self.assertEqual(w.check()[0], "ACTIVE")
+
+
 class RealProcesses(unittest.TestCase):
     def setUp(self):
         self.job = Path(tempfile.mkdtemp())
@@ -140,3 +176,24 @@ class RealProcesses(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_a_process_that_never_gets_going_is_killed_early_and_leaves_a_snapshot(self):
+        heal = {**self.heal, "stuck_after_s": 600, "local_stuck_after_s": 600, "launch_grace_s": 2,
+                "launch_min_cpu_s": 50}  # a sleeping process can never use 50 s of CPU
+        start = time.monotonic()
+        with self.assertRaises(watchdog.Stuck) as ctx:
+            watchdog.run_watched([sys.executable, "-c", "import time; time.sleep(120)"], "", None,
+                                 dict(os.environ), self.log, heal, worktree=None, job_dir=self.job)
+        self.assertLess(time.monotonic() - start, 25)
+        self.assertIn("never got going", str(ctx.exception))
+        snap = self.log.with_name(self.log.name + ".snapshot.txt")
+        self.assertTrue(snap.exists(), "a snapshot is saved before the kill")
+        text = snap.read_text()
+        self.assertIn("stuck, about to kill", text)
+        self.assertIn("--- processes", text)
+        self.assertIn("time.sleep(120)", text)
+
+    def test_snapshot_never_raises_and_names_the_process(self):
+        text = watchdog.snapshot(os.getpid(), "test")
+        self.assertIn(str(os.getpid()), text)
+        self.assertIn("--- network and socket connections", text)
