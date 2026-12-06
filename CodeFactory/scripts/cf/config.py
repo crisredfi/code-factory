@@ -16,6 +16,7 @@ EDITABLE = {
     "github.comments": bool,
     "self_heal.enabled": bool,
     "self_heal.stuck_after_s": int,
+    "self_heal.fallback_model": str,
     "scheduler.enabled": bool,
     "scheduler.interval_s": int,
 }
@@ -50,6 +51,11 @@ def set_value(cfg: dict, key: str, value) -> dict:
             raise FactoryError(f"{key} must be at least 1")
     elif key == "auto_merge.max_risk" and value not in RISKS:
         raise FactoryError(f"max_risk must be one of {RISKS}")
+    elif key == "self_heal.fallback_model":
+        value = str(value or "").strip()
+        known = cfg.get("models", {}).get("claude", [])
+        if value and value not in known and not value.startswith("local:"):
+            raise FactoryError(f"fallback_model must be empty, a Claude model ({', '.join(known)}) or local:<key>")
     head, _, tail = key.partition(".")
     if tail:
         cfg[head][tail] = value

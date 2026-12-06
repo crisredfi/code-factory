@@ -103,9 +103,10 @@ attempt is stuck, the stage raises `StuckAgent`, and the job moves to NEEDS_HUMA
 | `self_heal.confirm_s` | `60` | how long a silence must last after SUSPECT before STUCK |
 | `self_heal.stuck_after_s` | `900` | silence before a Claude run is suspect |
 | `self_heal.local_stuck_after_s` | `1800` | silence before a local run is suspect |
+| `self_heal.launch_grace_s` | `300` | a run that used almost no CPU (under `launch_min_cpu_s`, `0.3` s) and changed nothing this long after it started never got going: it is stuck at once. `0` turns the rule off |
 | `self_heal.max_run_s` | `5400` | longest a single run may take |
 | `self_heal.max_retries` | `2` | retries after a stuck run |
-| `self_heal.fallback_model` | `""` | model used on a retry (empty: same model) |
+| `self_heal.fallback_model` | `""` | model used on the retries after a stuck first attempt (a Claude model or `local:<key>`; empty: same model). Set it so a hang is not repeated on the same model: `config set self_heal.fallback_model claude-opus-5-5` |
 
 `self_heal.enabled` and `self_heal.stuck_after_s` can be changed with `config set`.
 
@@ -118,3 +119,7 @@ attempt is stuck, the stage raises `StuckAgent`, and the job moves to NEEDS_HUMA
 - The lock serialises local stages. Two local models cannot be used at the same time on one LM Studio instance.
 - `lms ps --json` is read for the loaded model's `modelKey` or `identifier`. The field names were checked against
   an empty list, not against a loaded model, so the first real load is the test of that parsing.
+
+## Stuck-run snapshots
+
+When a run turns SUSPECT, and again just before it is killed, the watchdog writes a snapshot next to the run's log, `<log>.snapshot.txt`: the process tree with states, its network connections (`lsof`) and a 2-second stack `sample` of the root process. A run that hung at launch (an unanswered permission prompt, a blocked network call) then leaves evidence of what it waited on. Snapshots are best effort: a failing tool is noted in the file and never stops the watchdog.

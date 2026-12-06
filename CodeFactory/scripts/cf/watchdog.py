@@ -7,6 +7,15 @@ SUSPECT. It becomes STUCK only if the silence lasts another `confirm_s`, so one 
 For a local model the LM Studio server is also checked: if it no longer answers, the run is stuck for sure.
 A run that exceeds `max_run_s` is stuck whatever it is doing. A stuck run is killed and its process group
 is cleaned up. The caller decides whether to retry.
+
+Two more rules came from a night of hangs where the agent never produced a thing (no CPU, no output, no file):
+- A run that has used almost no CPU and changed nothing `launch_grace_s` after it started never got going (it
+  was blocked at launch, for example by a permission prompt nobody answered). It is stuck at once, instead of
+  after the full silence limit. Off when `launch_grace_s` is 0 or absent. A run that used any real CPU, or
+  changed a file, is never judged by this rule.
+- When a run turns SUSPECT, and again just before it is killed, a snapshot of its process tree is saved next
+  to its log (`<log>.snapshot.txt`): process states, network connections and a short stack sample. The next
+  hang then leaves evidence of what it was waiting on.
 """
 from __future__ import annotations
 
@@ -68,6 +77,50 @@ def tree_cpu(pid: int) -> float:
     return total
 
 
+def tree_pids(pid: int) -> list[int]:
+    """A process and all its descendants."""
+    res = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True)
+    children: dict[int, list[int]] = {}
+    for line in res.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            children.setdefault(int(parts[1]), []).append(int(parts[0]))
+    out, stack, seen = [], [pid], set()
+    while stack:
+        p = stack.pop()
+        if p in seen:
+            continue
+        seen.add(p)
+        out.append(p)
+        stack.extend(children.get(p, []))
+    return out
+
+
+def _capture(cmd: list[str], timeout: int, max_lines: int = 80) -> str:
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        lines = (res.stdout + res.stderr).splitlines()
+        text = "\n".join(lines[:max_lines])
+        return text + (f"\n... ({len(lines) - max_lines} more lines)" if len(lines) > max_lines else "")
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"({cmd[0]} failed: {e})"
+
+
+def snapshot(pid: int, why: str) -> str:
+    """What an agent's process tree is doing right now: states, network connections, a short stack sample of the
+    root process. Never raises, and never runs longer than about 30 seconds."""
+    pids = tree_pids(pid)
+    plist = ",".join(str(p) for p in pids)
+    parts = [f"=== snapshot {time.strftime('%Y-%m-%d %H:%M:%S')}: {why}",
+             "--- processes (pid ppid stat etime cputime command)",
+             _capture(["ps", "-o", "pid=,ppid=,stat=,etime=,time=,command=", "-p", plist], 5),
+             "--- network and socket connections (lsof)",
+             _capture(["lsof", "-nP", "-a", "-i", "-p", plist], 10),
+             "--- stack sample of the root process (2 s)",
+             _capture(["sample", str(pid), "2", "-mayDie"], 20, max_lines=60)]
+    return "\n".join(parts) + "\n"
+
+
 def fingerprint(worktree: str | None, job_dir: Path) -> str:
     """A hash that changes when the worktree or the job's files change. Logs are left out."""
     h = hashlib.sha256()
@@ -93,6 +146,8 @@ class Watch:
         self.cpu = tree_cpu(pid)
         self.fp = fingerprint(worktree, job_dir)
         self.suspect_since: float | None = None
+        self.cpu0, self.fp0 = self.cpu, self.fp
+        self.got_going = False  # becomes True once the run used real CPU or changed a file
 
     def check(self) -> tuple[str, str]:
         now = self.clock()
@@ -101,8 +156,14 @@ class Watch:
             self.last_active = now
             self.suspect_since = None
         self.cpu, self.fp = cpu, fp
+        if cpu - self.cpu0 >= self.heal.get("launch_min_cpu_s", 0.3) or fp != self.fp0:
+            self.got_going = True
 
         elapsed, idle = now - self.started, now - self.last_active
+        grace = self.heal.get("launch_grace_s", 0)
+        if grace and not self.got_going and elapsed >= grace:
+            return "STUCK", (f"never got going: after {int(elapsed)}s the agent had used almost no CPU "
+                             "and changed nothing (blocked at launch?)")
         if elapsed >= self.heal["max_run_s"]:
             return "STUCK", f"ran {int(elapsed)}s, over max_run_s={self.heal['max_run_s']}"
         limit = self.heal["local_stuck_after_s" if self.local else "stuck_after_s"]
@@ -147,12 +208,24 @@ def run_watched(cmd: list[str], prompt: str, cwd, env: dict, log: Path, heal: di
     reader.start()
     watch = Watch(proc.pid, worktree, job_dir, heal, local, local_up)
     reason = ""
+    snap_log = log.with_name(log.name + ".snapshot.txt")
+    suspect_saved = False
+
+    def save_snapshot(text: str) -> None:
+        snap_log.parent.mkdir(parents=True, exist_ok=True)
+        with open(snap_log, "a") as fh:
+            fh.write(text)
+
     while reader.is_alive():
         reader.join(heal["poll_s"])
         if not reader.is_alive():
             break
         verdict, why = watch.check()
+        if verdict == "SUSPECT" and not suspect_saved:
+            suspect_saved = True
+            save_snapshot(snapshot(proc.pid, f"suspect: {why}"))
         if verdict == "STUCK":
+            save_snapshot(snapshot(proc.pid, f"stuck, about to kill: {why}"))
             _kill_group(proc)
             reader.join(10)
             reason = why
