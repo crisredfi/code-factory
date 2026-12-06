@@ -423,6 +423,13 @@ def _scheduler_loop(stop: threading.Event) -> None:
                     print(f"[clean] {line}", flush=True)
             except Exception as e:
                 print(f"[clean] failed: {e}", flush=True)
+            age = sc.get("prune_older_than", "7d")
+            if age:  # move COMPLETE and REJECTED jobs older than this off the board, so it stays readable
+                try:
+                    for line in lifecycle.prune_jobs(age, dry=False):
+                        print(f"[prune] {line}", flush=True)
+                except Exception as e:
+                    print(f"[prune] failed: {e}", flush=True)
         if sc.get("enabled", True):
             try:
                 queue.run_tick(cfg, dry=False, out=lambda m: print(f"[scheduler] {m}", flush=True))

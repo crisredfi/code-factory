@@ -82,5 +82,31 @@ class RunnerEnv(unittest.TestCase):
         self.assertEqual(agents.runner_env({"runner": {}}, {"C": "c"}), {"C": "c"})
 
 
+class StepGivesAJobItsWorktree(unittest.TestCase):
+    def run_step(self, st):
+        from contextlib import nullcontext
+        from unittest import mock
+        from cf import gate, state, steps
+        saved = []
+        with mock.patch.object(state, "load_state", return_value=st), \
+                mock.patch.object(state, "save_state", side_effect=saved.append), \
+                mock.patch.object(state, "job_lock", return_value=nullcontext()), \
+                mock.patch.object(steps, "_run_stage"), mock.patch.object(steps, "_clear_error"), \
+                mock.patch.object(gate, "ensure_worktree", side_effect=lambda s, c: s.update(worktree="/w")) as ens:
+            steps.step_job("issue-1", {"worktree_dir": "wt", "target_repo": "/nowhere"}, dry=False, out=lambda *_: None)
+        return ens, saved
+
+    def test_a_build_job_without_a_checkout_gets_one(self):
+        ens, saved = self.run_step({"job_id": "issue-1", "state": "BUILD", "worktree": None})
+        ens.assert_called_once()
+        self.assertEqual(saved[0]["worktree"], "/w")
+
+    def test_other_states_and_jobs_with_a_checkout_are_left_alone(self):
+        ens, _ = self.run_step({"job_id": "issue-1", "state": "QUEUED", "worktree": None})
+        ens.assert_not_called()
+        ens, _ = self.run_step({"job_id": "issue-1", "state": "BUILD", "worktree": "/exists"})
+        ens.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

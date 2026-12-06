@@ -231,7 +231,7 @@ def parse_age(text: str) -> dt.timedelta:
 
 
 def prune_jobs(older_than: str, dry: bool) -> list[str]:
-    """Take COMPLETE jobs that finished more than `older_than` ago off the board. Each job folder is moved to
+    """Take COMPLETE and REJECTED jobs that finished more than `older_than` ago off the board. Each job folder is moved to
     archive/jobs/ (nothing is deleted) and its row leaves the index. Branches, worktrees and PRs are not touched.
     A job is kept while an unfinished job names it as its parent or blocker."""
     cutoff = dt.datetime.now(dt.timezone.utc) - parse_age(older_than)
@@ -245,7 +245,7 @@ def prune_jobs(older_than: str, dry: bool) -> list[str]:
                 needed.add(st["parent"])
     out = []
     for job_id, r in sorted(rows.items(), key=lambda kv: kv[1]["issue"]):
-        if r["state"] != "COMPLETE":
+        if r["state"] not in ("COMPLETE", "REJECTED"):
             continue
         st = state.load_state(job_id)
         done = dt.datetime.fromisoformat(st["updated_at"].replace("Z", "+00:00"))
