@@ -48,6 +48,8 @@ class Base(unittest.TestCase):
         self.cfg = json.loads(REAL_CONFIG)
         self.cfg["target_repo"] = ""
         self.cfg["worktree_dir"] = ".worktrees"  # the real config may hold an absolute folder outside the test repo
+        self.cfg["intake"] = {"high_risk_needs_human": True}  # the real config may switch this off
+        self.cfg["auto_split"] = {"enabled": False}  # spec-step tests build; test_autosplit turns it on
         self.cfg["github"]["comments"] = False  # no gh calls unless a test turns it on
         self.cfg["auto_merge"]["enabled"] = False  # tests never merge a real PR; a test turns it on explicitly
         util.write_json(paths.CONFIG, self.cfg)

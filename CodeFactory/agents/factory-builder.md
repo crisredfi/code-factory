@@ -182,6 +182,6 @@ Test discipline (a full suite costs minutes; repeats have wasted hours):
   the final code, and nothing else that is full-suite.
 - Do not re-run a test the coders already ran on the same files. Read their reports and trust their pasted
   result lines; re-run only the suites the findings touch, with the narrowest filter.
-- Never re-run a command just to read its output differently. Run it once, write the output to a file under the
-  worktree (not `/tmp`), then search that file.
+- Never re-run a command just to read its output differently. Run it once, write the output to a file in `.factory-logs/` inside the
+  worktree (never in the worktree root, never `/tmp`; the gate ignores that folder), then search that file.
 - Keep each reply short. Think briefly, then act.

@@ -1,6 +1,7 @@
 """Worktrees and the deterministic gate. The gate decides, not an agent."""
 from __future__ import annotations
 
+import fnmatch
 import subprocess
 from pathlib import Path
 
@@ -8,15 +9,21 @@ from . import state, util
 from .util import FactoryError
 
 
+# Scratch output that agents write while they work (command logs). It is never part of a change, so the gate
+# ignores it even when the config's local_state_paths does not list it.
+SCRATCH_PATTERNS = ["build-*.txt", "build-*.log", ".factory-logs/"]
+
+
 def is_local_state(path: str, patterns: list[str]) -> bool:
-    """True for files a tool writes into the checkout (agent memory, build output, Finder metadata).
-    A pattern ending in "/" matches a folder anywhere in the path; any other pattern matches a file name."""
+    """True for files a tool writes into the checkout (agent memory, build output, Finder metadata, scratch logs).
+    A pattern ending in "/" matches a folder anywhere in the path; any other pattern matches a file name
+    (`*` and `?` work as wildcards)."""
     name = path.rsplit("/", 1)[-1]
-    for p in patterns:
+    for p in [*patterns, *SCRATCH_PATTERNS]:
         if p.endswith("/"):
             if f"/{p}" in f"/{path}":
                 return True
-        elif name == p or path == p:
+        elif fnmatch.fnmatchcase(name, p) or path == p:
             return True
     return False
 

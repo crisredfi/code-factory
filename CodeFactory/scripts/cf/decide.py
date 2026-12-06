@@ -38,7 +38,7 @@ def decide_intake(st: dict, cfg: dict) -> tuple[str, str]:
         return "NEEDS_INFO", "intake needs more information from the issue author"
     if decision == "REJECT":
         return "REJECTED", "intake rejected"
-    if risk == "HIGH":
+    if risk == "HIGH" and cfg.get("intake", {}).get("high_risk_needs_human", True):
         return "NEEDS_HUMAN", "accepted but risk HIGH: a human approves before the spec"
     gate.ensure_worktree(st, cfg)
     st["phase"] = "plan"
@@ -50,6 +50,9 @@ def decide_spec(st: dict, cfg: dict) -> tuple[str, str]:
     criteria = re.findall(r"^\s*-\s\[\s\]\s+\S", doc, re.MULTILINE)
     if not criteria:
         raise FactoryError("spec.md needs at least one '- [ ]' acceptance criterion")
+    from . import autosplit  # local import: autosplit uses queue, which uses lifecycle, which uses this module
+    if autosplit.needs_split(st, cfg, doc):
+        return "WAITING_CHILDREN", autosplit.split(st, cfg, doc)
     archived = _archive_stale_build(st)
     st["round"], st["round_limit"], st["phase"] = 1, cfg["max_rounds"], "plan"
     note = f"spec has {len(criteria)} acceptance criteria"
