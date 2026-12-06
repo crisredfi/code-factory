@@ -44,6 +44,19 @@ def worktree_path(st: dict, cfg: dict) -> Path:
     return target(cfg) / cfg["worktree_dir"] / st["job_id"]
 
 
+def repoint_worktree(st: dict, cfg: dict) -> bool:
+    """When worktree_dir changed (or the checkout was moved), point the job at its checkout in the configured folder.
+    Does nothing when the saved path still exists or the configured one does not. Returns True when it changed."""
+    saved = st.get("worktree")
+    if not saved or Path(saved).exists():
+        return False
+    wt = worktree_path(st, cfg)
+    if not wt.exists():
+        return False
+    st["worktree"] = str(wt)
+    return True
+
+
 def ensure_worktree(st: dict, cfg: dict) -> Path:
     """Create (or reuse) the job's checkout on its own branch, from the base branch."""
     wt = worktree_path(st, cfg)

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import os
 import shutil
 import subprocess
 import urllib.error
@@ -127,6 +128,13 @@ class LMStudio:
         self.cmd = c.get("command", "lms")
         self.base = c["base_url"].rstrip("/")
         self.token = c.get("auth_token", "lmstudio")
+        # provider "external": an OpenAI/Anthropic-compatible server (for example omlx) that the human
+        # runs and loads models into. The factory then never calls `lms`; it only checks /v1/models.
+        self.external = c.get("provider", "lmstudio") == "external"
+        env_name = c.get("auth_token_env")
+        if env_name:
+            # The key is read from the environment, so it never sits in a config file.
+            self.token = os.environ.get(env_name) or self.token
         self.unload_others = c.get("unload_others", True)
         # Context length the model is loaded with (`lms load -c`). Unset: LM Studio's default.
         self.context_length = c.get("context_length")
@@ -155,10 +163,23 @@ class LMStudio:
         except ValueError as e:
             raise FactoryError(f"LM Studio returned output that is not JSON: {text[:120]!r}") from e
 
+    def _served(self) -> list[str]:
+        """Model ids the external server lists on /v1/models."""
+        req = urllib.request.Request(f"{self.base}/v1/models", headers={"Authorization": f"Bearer {self.token}"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return sorted(m["id"] for m in json.load(r).get("data", []))
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+            raise FactoryError(f"external model server at {self.base} did not list models: {e}") from e
+
     def installed(self) -> list[str]:
+        if self.external:
+            return self._served()
         return sorted(m["modelKey"] for m in self._json(self._lms("ls", "--json")) if m.get("type") == "llm")
 
     def loaded(self) -> list[dict]:
+        if self.external:
+            return [{"modelKey": k, "identifier": k} for k in self._served()]
         return self._json(self._lms("ps", "--json"))
 
     def ensure_loaded(self, key: str) -> str:
@@ -166,6 +187,9 @@ class LMStudio:
         loaded = self.loaded()
         if any(key in (m.get("modelKey"), m.get("identifier")) for m in loaded):
             return f"{key} already loaded"
+        if self.external:
+            raise FactoryError(f"{key} is not served by {self.base}; load it there first (served: "
+                               f"{', '.join(m['identifier'] for m in loaded) or 'none'})")
         if self.unload_others:
             for m in loaded:
                 self._lms("unload", m.get("identifier") or m["modelKey"])

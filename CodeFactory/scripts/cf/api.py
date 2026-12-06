@@ -410,10 +410,19 @@ def scheduler_status(cfg: dict) -> dict:
 
 def _scheduler_loop(stop: threading.Event) -> None:
     """Run a tick every scheduler.interval_s seconds, so retries and handoffs happen without a manual tick."""
+    last_clean = 0.0
     while not stop.is_set():
         cfg = config.load()
         sc = cfg.get("scheduler", {})
         interval = int(sc.get("interval_s", 300))
+        every = int(sc.get("clean_every_s", 21600))
+        if every and time.time() - last_clean >= every:
+            last_clean = time.time()
+            try:  # delete the checkouts of finished jobs, so they never pile up on the disk
+                for line in lifecycle.clean_worktrees(cfg, dry=False):
+                    print(f"[clean] {line}", flush=True)
+            except Exception as e:
+                print(f"[clean] failed: {e}", flush=True)
         if sc.get("enabled", True):
             try:
                 queue.run_tick(cfg, dry=False, out=lambda m: print(f"[scheduler] {m}", flush=True))

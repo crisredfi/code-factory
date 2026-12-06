@@ -127,6 +127,8 @@ def reject_job(st: dict, cfg: dict, reason: str, dry: bool = False) -> None:
     if st.get("pr_url") and not dry:
         github.close_pr(st["pr_url"])
     state.set_state(st, "REJECTED", "rejected: " + reason.strip()[:120])
+    if not dry:
+        drop_worktree(st, cfg)
 
 
 def hold_job(st: dict, held: bool) -> None:
@@ -266,4 +268,113 @@ def prune_jobs(older_than: str, dry: bool) -> list[str]:
             state.write_index(idx)
     if not dry:
         state.render_board()
+    return out
+
+
+TERMINAL = ("COMPLETE", "REJECTED", "FAILED")
+
+
+def drop_worktree(st: dict, cfg: dict) -> bool:
+    """Remove a finished job's checkout from disk. The branch and its commits stay in the repository, so nothing
+    that was pushed or committed is lost; only the working files (build output, uncommitted edits) go."""
+    wt = Path(st["worktree"]) if st.get("worktree") else None
+    if wt is None or not wt.exists():
+        return False
+    util.git(gate.target(cfg), "worktree", "remove", "--force", str(wt), check=False)
+    if wt.exists():  # git left a folder behind (not a registered worktree): it is ours, inside the worktree root
+        shutil.rmtree(wt, ignore_errors=True)
+    return not wt.exists()
+
+
+def _dir_size(path: Path) -> int:
+    total = 0
+    for root, _dirs, files in __import__("os").walk(path, onerror=lambda e: None):
+        for f in files:
+            try:
+                total += (Path(root) / f).lstat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def _human(n: int) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.1f} {unit}" if unit != "B" else f"{n} B"
+        n /= 1024
+    return f"{n:.1f} GB"
+
+
+def _registered_worktrees(cfg: dict) -> list[Path]:
+    """Worktrees git knows about that sit inside the factory's worktree folder."""
+    root = (gate.target(cfg) / cfg["worktree_dir"]).resolve()
+    out = util.git(gate.target(cfg), "worktree", "list", "--porcelain", check=False) or ""
+    found = []
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            p = Path(line[len("worktree "):]).resolve()
+            if p.parent == root:
+                found.append(p)
+    return found
+
+
+def clean_worktrees(cfg: dict, dry: bool, orphan_min_age_h: float = 24) -> list[str]:
+    """Delete the checkouts of jobs that are finished (COMPLETE, REJECTED, FAILED), and checkouts that no job owns
+    once they are older than `orphan_min_age_h`. A checkout of a job still in the pipeline is never touched.
+    Branches are kept. Returns one line per checkout."""
+    import time
+    rows = state.load_index()["jobs"]
+    out = []
+    for wt in sorted(_registered_worktrees(cfg)):
+        job_id = wt.name
+        row = rows.get(job_id)
+        size = _human(_dir_size(wt))
+        if row is not None:
+            if row["state"] not in TERMINAL:
+                out.append(f"{job_id}: kept ({row['state']}, {size})")
+                continue
+            why = row["state"]
+        else:
+            age_h = (time.time() - wt.stat().st_mtime) / 3600
+            if age_h < orphan_min_age_h:
+                out.append(f"{job_id}: kept (no job, but only {age_h:.0f}h old, {size})")
+                continue
+            why = "no job owns it"
+        if dry:
+            out.append(f"{job_id}: would remove ({why}, {size})")
+            continue
+        util.git(gate.target(cfg), "worktree", "remove", "--force", str(wt), check=False)
+        if wt.exists():
+            shutil.rmtree(wt, ignore_errors=True)
+        out.append(f"{job_id}: removed ({why}, {size})")
+    if not dry:
+        util.git(gate.target(cfg), "worktree", "prune", check=False)
+    return out
+
+
+def orphan_derived_data(dry: bool, root: Path | None = None) -> list[str]:
+    """Xcode keeps one build folder per project path in DerivedData. When a worktree is removed, its folder there
+    is dead weight. Delete only the folders whose recorded project path no longer exists on disk. A folder whose
+    project still exists (your own checkout, a live worktree) is never touched."""
+    import plistlib
+    root = root or Path.home() / "Library" / "Developer" / "Xcode" / "DerivedData"
+    out = []
+    if not root.is_dir():
+        return out
+    for d in sorted(root.iterdir()):
+        info = d / "info.plist"
+        if not d.is_dir() or not info.is_file():
+            continue
+        try:
+            ws = plistlib.loads(info.read_bytes()).get("WorkspacePath")
+        except Exception:
+            continue
+        if not ws or Path(ws).exists():
+            continue
+        size = _human(_dir_size(d))
+        if dry:
+            out.append(f"{d.name}: would remove ({size}; {ws} is gone)")
+        else:
+            shutil.rmtree(d, ignore_errors=True)
+            out.append(f"{d.name}: removed ({size}; {ws} is gone)")
     return out

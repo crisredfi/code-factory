@@ -88,6 +88,7 @@ class Env(unittest.TestCase):
         self.cfg["github"]["comments"] = False
         # Nothing listens on port 9, so the LM Studio health check fails without touching a real server.
         self.cfg["models"]["local"]["base_url"] = "http://127.0.0.1:9"
+        self.cfg["models"]["local"]["provider"] = "lmstudio"  # the real local config may point at an external server
         self.cfg["self_heal"].update({"poll_s": 0.1, "confirm_s": 0.3, "stuck_after_s": 1,
                                       "local_stuck_after_s": 1, "max_run_s": 20, "max_retries": 1})
         util.write_json(paths.CONFIG, self.cfg)
@@ -390,6 +391,58 @@ class ConfigKeysAreEditable(unittest.TestCase):
         from cf import config
         self.assertIn("self_heal.enabled", config.EDITABLE)
         self.assertIn("self_heal.stuck_after_s", config.EDITABLE)
+
+
+class ExternalProvider(Env):
+    """provider "external": a server the human runs (for example omlx). The factory never calls `lms`."""
+
+    def serve(self, token="k-secret"):
+        import http.server
+        import threading
+
+        seen = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.headers.get("Authorization"))
+                ok = self.headers.get("Authorization") == f"Bearer {token}"
+                body = json.dumps({"data": [{"id": "omlx-model"}]} if ok else {"error": "key"}).encode()
+                self.send_response(200 if ok else 401)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        local = self.cfg["models"]["local"]
+        local.update({"provider": "external", "base_url": f"http://127.0.0.1:{srv.server_port}",
+                      "auth_token_env": "OMLX_TEST_KEY"})
+        util.write_json(paths.CONFIG, self.cfg)
+        return seen
+
+    def test_models_come_from_the_server_and_lms_is_never_called(self):
+        seen = self.serve()
+        with mock.patch.dict(os.environ, {"OMLX_TEST_KEY": "k-secret"}):
+            lm = models.LMStudio(self.cfg)
+            self.assertTrue(lm.healthy())
+            self.assertEqual(lm.installed(), ["omlx-model"])
+            self.assertIn("already loaded", lm.ensure_loaded("omlx-model"))
+            with self.assertRaises(util.FactoryError):
+                lm.ensure_loaded("other-model")
+            stages = models.set_stages(["build=local:omlx-model"], self.cfg)["stages"]
+            self.assertEqual(stages["build"], "local:omlx-model")
+        self.assertEqual(self.lms_calls(), [])
+        self.assertTrue(all(h == "Bearer k-secret" for h in seen))
+
+    def test_child_env_carries_the_key_from_the_environment(self):
+        self.serve()
+        with mock.patch.dict(os.environ, {"OMLX_TEST_KEY": "k-secret"}):
+            env = models.LMStudio(self.cfg).child_env({"ANTHROPIC_API_KEY": "real"})
+        self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], "k-secret")
+        self.assertNotIn("ANTHROPIC_API_KEY", env)
 
 
 if __name__ == "__main__":
