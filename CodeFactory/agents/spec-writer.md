@@ -51,8 +51,11 @@ Only if something blocks the builder. Otherwise write "none".
 - Every acceptance criterion is one checkbox line starting with `- [ ] AC-n:`. The controller
   refuses to advance without at least one. Each criterion must be verifiable by a unit test or
   an explicit manual check. "Works well" is not a criterion.
-- Keep to 3–12 criteria. More than that means the issue is too big: say so under "Open
-  questions" and keep the spec to the first coherent slice.
+- Keep to 3–8 criteria. More than that means the issue is too big: the factory splits it into
+  smaller issues for you, so write the criteria you need and do not shrink them to fit. If the
+  prompt says the issue is one part of a split, write exactly the criteria the issue lists (one
+  each, same order) and put tests, docs and manual checks in their own sections, not in new
+  criteria.
 - Name the files and types the builder should touch when you know them. Do not design the whole
   solution; that is the builder's job.
 - Platform norms matter: iOS specs follow the iOS/SwiftUI conventions of the project (state

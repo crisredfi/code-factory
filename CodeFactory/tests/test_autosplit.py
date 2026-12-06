@@ -106,6 +106,18 @@ class AutoSplit(Base):
         self.assertEqual([len(c) for c in autosplit.chunks(list(range(10)), 4)], [4, 3, 3])
 
 
+class PartPrompt(Base):
+    def test_the_spec_writer_is_told_to_keep_a_part_to_its_listed_criteria(self):
+        from cf import agents
+        part = state.new_state("issue-5", 5, "Part", "", ["factory"], self.cfg, 1)
+        part["parent"] = 3
+        whole = state.new_state("issue-6", 6, "Whole", "", ["factory"], self.cfg, 2)
+        self.assertIn("exactly the acceptance criteria the issue lists",
+                      agents.stage_items("spec", self.cfg, part)[0]["extra"])
+        self.assertEqual(agents.stage_items("spec", self.cfg, whole)[0]["extra"], "")
+        self.assertEqual(agents.stage_items("intake", self.cfg, part)[0]["extra"], "")
+
+
 class ScratchLogs(unittest.TestCase):
     def test_gate_ignores_agent_scratch_logs(self):
         from cf import gate
