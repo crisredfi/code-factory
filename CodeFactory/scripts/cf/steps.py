@@ -50,7 +50,7 @@ def _forget_stage(job_id: str) -> None:
     and a coder that ran again would apply them twice. Only the orchestrator's run is retried."""
     st = state.load_state(job_id)
     prefix = f"{st['state']}|{st.get('phase')}|{st.get('round')}|"
-    kept = [k for k in st.get("done", []) if not k.startswith(prefix) or k.endswith("|revise-code")]
+    kept = [k for k in st.get("done", []) if not k.startswith(prefix) or k.rsplit("|", 1)[-1].startswith("revise-code")]
     if len(kept) != len(st.get("done", [])):
         st["done"] = kept
         state.save_state(st)
@@ -114,7 +114,13 @@ def step_job(job_id: str, cfg: dict, dry: bool = False, out=print) -> None:
     with state.job_lock(job_id):
         try:
             st = state.load_state(job_id)
-            if gate.repoint_worktree(st, cfg) and not dry:
+            changed = gate.repoint_worktree(st, cfg)
+            if not st.get("worktree") and st["state"] in ("BUILD", "REVIEW") and not dry:
+                # A job that reached BUILD without a checkout (for example after a human approved a HIGH-risk
+                # intake) would run its coders in the target repo itself. Give it its own worktree first.
+                gate.ensure_worktree(st, cfg)
+                changed = True
+            if changed and not dry:
                 state.save_state(st)
             _run_stage(job_id, cfg, dry, out)
         except watchdog.StuckAgent as e:

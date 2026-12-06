@@ -51,6 +51,16 @@ left to the human. Set `base_url` (for example `http://127.0.0.1:8000`) and `aut
 environment variable that holds the key, so no key sits in a config file. Set `context_length` and
 `auto_compact_window` to values the server really supports, and keep the server to one request at a time.
 
+## 4b. Agent environment and revise rounds
+
+- `runner.env` (optional, a map of names to values) is added to every agent's environment, local and Claude. Use
+  it for a project's own switches, for example `{"DOOMAIL_SKIP_INTEGRATION": "1"}` so a plain test run skips suites
+  that need a mail server. The config wins over the shell.
+- A revise round with two or more `- [must]` findings in the latest `review-*.md` files starts one coder per
+  finding (`revise-code-1`, `revise-code-2`, ...), run one after the other in the job's worktree, each reporting in
+  `build/revise-code-<k>.md`. `revise.max_coders` (default 5) caps them; the rest are grouped onto the last coder.
+  With no such findings (a failed gate, a human's feedback) one coder runs, as before.
+
 ## 4. Loading local models
 
 Before a local stage runs, `models.local_turn` takes the LM Studio lock (`queue/lmstudio.lock`) and calls

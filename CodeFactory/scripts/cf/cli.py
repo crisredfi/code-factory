@@ -37,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("hold", "take a queued job out of the queue (it is not deleted)", job)
     add("release", "put a held job back in the queue", job)
     add("clean", "delete the checkouts of finished jobs (branches are kept); --derived-data also deletes Xcode build folders of projects that no longer exist", ("--derived-data", {"action": "store_true"}), dry)
-    add("prune", "archive COMPLETE jobs older than an age (default 7d); nothing is deleted", ("--older-than", {"default": "7d"}), dry)
+    add("prune", "archive COMPLETE and REJECTED jobs older than an age (default 7d); nothing is deleted", ("--older-than", {"default": "7d"}), dry)
     add("reject", "reject a parked job (reason on stdin)", job)
     add("split", "approve or cancel a builder's sub-issue split", job, ("decision", {"choices": ["approve", "cancel"]}), dry)
     add("merge", "squash-merge a MERGE_PENDING job's PR", job, dry)
