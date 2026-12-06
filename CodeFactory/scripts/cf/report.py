@@ -93,9 +93,10 @@ def doctor(cfg: dict) -> str:
     check("gh on PATH", shutil.which("gh") is not None)
     chosen = [s for s in models.load_profile().get("stages", {}).values() if models.is_local(s)]
     if chosen:
-        check("lms on PATH (run profile uses local models)", shutil.which(cfg["models"]["local"]["command"]) is not None)
         lm = models.LMStudio(cfg)
-        check("LM Studio server answers", lm.healthy(), lm.base)
+        if not lm.external:
+            check("lms on PATH (run profile uses local models)", shutil.which(cfg["models"]["local"]["command"]) is not None)
+        check("local model server answers", lm.healthy(), lm.base)
     check("runner on PATH", shutil.which(cfg["runner"]["command"]) is not None, cfg["runner"]["command"])
     check("target_repo set", bool(cfg.get("target_repo")), cfg.get("target_repo") or "empty")
     if cfg.get("target_repo"):

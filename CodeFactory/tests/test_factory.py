@@ -47,6 +47,7 @@ class Base(unittest.TestCase):
         paths.DASHBOARD = self.tmp / "dashboard" / "index.html"
         self.cfg = json.loads(REAL_CONFIG)
         self.cfg["target_repo"] = ""
+        self.cfg["worktree_dir"] = ".worktrees"  # the real config may hold an absolute folder outside the test repo
         self.cfg["github"]["comments"] = False  # no gh calls unless a test turns it on
         self.cfg["auto_merge"]["enabled"] = False  # tests never merge a real PR; a test turns it on explicitly
         util.write_json(paths.CONFIG, self.cfg)

@@ -41,6 +41,16 @@ ignored by git. Resolution for each stage is:
 An explicit `run <job> --model` beats the profile. `profile clear` removes the file. `profile set` checks that a
 local model is installed before it writes anything.
 
+## 4a. An external local server (omlx and similar)
+
+Set `models.local.provider` to `"external"` to use a server the human runs and loads models into, instead of
+LM Studio. The server must serve the Anthropic Messages API (`/v1/messages`) and list models on `/v1/models`.
+The factory then never calls `lms`: `models` and `profile set` use the ids from `/v1/models`, `doctor` checks that
+the server answers, and a stage fails with a clear error when its model is not listed. Loading and unloading is
+left to the human. Set `base_url` (for example `http://127.0.0.1:8000`) and `auth_token_env`, the name of an
+environment variable that holds the key, so no key sits in a config file. Set `context_length` and
+`auto_compact_window` to values the server really supports, and keep the server to one request at a time.
+
 ## 4. Loading local models
 
 Before a local stage runs, `models.local_turn` takes the LM Studio lock (`queue/lmstudio.lock`) and calls

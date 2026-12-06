@@ -1,7 +1,7 @@
 """Run a job's stage: call its agents, then apply the gate. This is what `step` and `tick` use."""
 from __future__ import annotations
 
-from . import agents, decide, lifecycle, reviewers, state, watchdog
+from . import agents, decide, gate, lifecycle, reviewers, state, watchdog
 from .decide import validate_plan
 from . import util
 from .util import FactoryError, waves
@@ -113,6 +113,9 @@ def step_job(job_id: str, cfg: dict, dry: bool = False, out=print) -> None:
     """
     with state.job_lock(job_id):
         try:
+            st = state.load_state(job_id)
+            if gate.repoint_worktree(st, cfg) and not dry:
+                state.save_state(st)
             _run_stage(job_id, cfg, dry, out)
         except watchdog.StuckAgent as e:
             st = state.load_state(job_id)

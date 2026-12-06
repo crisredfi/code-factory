@@ -36,6 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("feedback", "send a needs-human job back to the builder (text on stdin)", job)
     add("hold", "take a queued job out of the queue (it is not deleted)", job)
     add("release", "put a held job back in the queue", job)
+    add("clean", "delete the checkouts of finished jobs (branches are kept); --derived-data also deletes Xcode build folders of projects that no longer exist", ("--derived-data", {"action": "store_true"}), dry)
     add("prune", "archive COMPLETE jobs older than an age (default 7d); nothing is deleted", ("--older-than", {"default": "7d"}), dry)
     add("reject", "reject a parked job (reason on stdin)", job)
     add("split", "approve or cancel a builder's sub-issue split", job, ("decision", {"choices": ["approve", "cancel"]}), dry)
@@ -99,6 +100,11 @@ def run(args, cfg: dict) -> None:
     elif c == "release":
         lifecycle.hold_job(state.load_state(args.job), False)
         print(f"{args.job}: back in the queue")
+    elif c == "clean":
+        rows = lifecycle.clean_worktrees(cfg, args.dry_run)
+        if args.derived_data:
+            rows += lifecycle.orphan_derived_data(args.dry_run)
+        print("\n".join(rows) if rows else "nothing to clean")
     elif c == "prune":
         rows = lifecycle.prune_jobs(args.older_than, args.dry_run)
         print("\n".join(rows) if rows else "nothing to prune")
