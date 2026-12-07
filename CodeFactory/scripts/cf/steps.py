@@ -123,6 +123,11 @@ def step_job(job_id: str, cfg: dict, dry: bool = False, out=print) -> None:
             if changed and not dry:
                 state.save_state(st)
             _run_stage(job_id, cfg, dry, out)
+        except watchdog.FailFast as e:
+            st = state.load_state(job_id)
+            state.set_state(st, "NEEDS_HUMAN", f"fail-fast: {e}")
+            out(f"{job_id}: NEEDS_HUMAN (fail-fast: {e})")
+            return
         except watchdog.StuckAgent as e:
             st = state.load_state(job_id)
             state.set_state(st, "NEEDS_HUMAN", f"self-heal gave up: {e}")
