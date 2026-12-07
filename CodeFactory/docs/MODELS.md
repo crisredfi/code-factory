@@ -81,11 +81,12 @@ parallel with a local stage. A Claude stage does not unload the local model.
 ## 5. Self-healing: is the agent really stuck?
 
 The watchdog (`watchdog.run_watched`) polls each agent every `self_heal.poll_s` seconds and asks one question:
-is this run making progress? Three signals count as progress:
+is this run making progress? Four signals count as progress:
 
 - the CPU time of the agent's whole process tree (a test run or a build inside the agent is work);
 - the git state of its worktree (HEAD and `git status`);
-- the files in its job folder (outputs written, round files).
+- the files in its job folder (outputs written, round files);
+- the agent's session transcript (`~/.claude/projects/<worktree>/*.jsonl`): an agent that reads code and thinks, one model request after another with no edit yet, uses almost no CPU and changes no file, but its transcript grows with every tool call. Without this signal such a run was killed as stuck after `stuck_after_s`.
 
 The decision (`watchdog.Watch.check`):
 
@@ -124,7 +125,7 @@ attempt is stuck, the stage raises `StuckAgent`, and the job moves to NEEDS_HUMA
 | `self_heal.stuck_after_s` | `900` | silence before a Claude run is suspect |
 | `self_heal.local_stuck_after_s` | `1800` | silence before a local run is suspect |
 | `self_heal.launch_grace_s` | `300` | a run that used almost no CPU (under `launch_min_cpu_s`, `0.3` s) and changed nothing this long after it started never got going: it is stuck at once. `0` turns the rule off |
-| `self_heal.max_run_s` | `5400` | longest a single run may take |
+| `self_heal.max_run_s` | `5400` | longest a single run may take (the factory config of the maintainer sets `10800` for large local builds) |
 | `self_heal.max_retries` | `2` | retries after a stuck run |
 | `self_heal.fallback_model` | `""` | model used on the retries after a stuck first attempt (a Claude model or `local:<key>`; empty: same model). Set it so a hang is not repeated on the same model: `config set self_heal.fallback_model claude-opus-5-5` |
 
