@@ -46,6 +46,39 @@ class Judge(unittest.TestCase):
         self.cpu[0] = 5.0
         self.assertEqual(w.check()[0], "ACTIVE")
 
+    def test_a_growing_session_transcript_counts_as_progress(self):
+        """An agent that reads and thinks (model requests, no edit, no CPU) is working, not stuck."""
+        self.tx = ["a:1:10"]
+        with mock.patch.object(watchdog, "transcript_stamp", side_effect=lambda d: self.tx[0]):
+            w = self.make()
+            w.transcripts = Path("/some/session")
+            w.tx = self.tx[0]
+            for _ in range(3):  # 3 x 1000 s of silence in CPU and files, but the transcript keeps growing
+                self.clock.now += 1000
+                self.tx[0] += "x"
+                self.assertEqual(w.check()[0], "ACTIVE")
+            self.clock.now += HEAL["stuck_after_s"] + 1  # now it stops writing: hung
+            self.assertEqual(w.check()[0], "SUSPECT")
+            self.clock.now += HEAL["confirm_s"] + 1
+            verdict, reason = w.check()
+            self.assertEqual(verdict, "STUCK")
+            self.assertIn("transcript", reason)
+
+    def test_transcript_stamp_changes_when_a_session_file_grows(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d, "s.jsonl")
+            f.write_text("a\n")
+            before = watchdog.transcript_stamp(Path(d))
+            f.write_text("a\nb\n")
+            self.assertNotEqual(before, watchdog.transcript_stamp(Path(d)))
+        self.assertEqual(watchdog.transcript_stamp(None), "")
+        self.assertEqual(watchdog.transcript_stamp(Path("/no/such/dir")), "")
+
+    def test_transcript_dir_follows_claude_codes_naming(self):
+        self.assertEqual(watchdog.transcript_dir("/Users/x/dev/doomail-worktrees/issue-563").name,
+                         "-Users-x-dev-doomail-worktrees-issue-563")
+        self.assertIsNone(watchdog.transcript_dir(None))
+
     def test_a_file_change_counts_as_progress(self):
         w = self.make()
         self.clock.now += 1000

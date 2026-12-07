@@ -140,11 +140,33 @@ def fingerprint(worktree: str | None, job_dir: Path) -> str:
     return h.hexdigest()
 
 
+def transcript_dir(cwd) -> Path | None:
+    """Where Claude Code writes the session transcripts of an agent started in `cwd`."""
+    if not cwd:
+        return None
+    return Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(Path(cwd).resolve()))
+
+
+def transcript_stamp(folder: Path | None) -> str:
+    """Changes whenever an agent session in `folder` writes a line. A model that is reading and thinking
+    (one request after another, no edit yet) uses no CPU of its own and changes no file, but its transcript
+    grows with every tool call and reply, so this is what tells working from hung."""
+    if folder is None or not folder.exists():
+        return ""
+    try:
+        return ";".join(f"{f.name}:{st.st_mtime_ns}:{st.st_size}"
+                        for f in sorted(folder.glob("*.jsonl")) for st in [f.stat()])
+    except OSError:
+        return ""
+
+
 class Watch:
     """Judges one running agent. `check()` is called on every poll and returns ("ACTIVE" | "SUSPECT" | "STUCK", reason)."""
 
     def __init__(self, pid: int, worktree: str | None, job_dir: Path, heal: dict, local: bool,
-                 local_up: Callable[[], bool] | None = None, clock: Callable[[], float] = time.monotonic):
+                 local_up: Callable[[], bool] | None = None, clock: Callable[[], float] = time.monotonic,
+                 transcripts: Path | None = None):
+        self.transcripts, self.tx = transcripts, transcript_stamp(transcripts)
         self.pid, self.worktree, self.job_dir = pid, worktree, job_dir
         self.heal, self.local, self.local_up, self.clock = heal, local, local_up, clock
         self.started = self.last_active = clock()
@@ -157,10 +179,11 @@ class Watch:
     def check(self) -> tuple[str, str]:
         now = self.clock()
         cpu, fp = tree_cpu(self.pid), fingerprint(self.worktree, self.job_dir)
-        if cpu - self.cpu > CPU_EPSILON_S or fp != self.fp:
+        tx = transcript_stamp(self.transcripts)
+        if cpu - self.cpu > CPU_EPSILON_S or fp != self.fp or tx != self.tx:
             self.last_active = now
             self.suspect_since = None
-        self.cpu, self.fp = cpu, fp
+        self.cpu, self.fp, self.tx = cpu, fp, tx
         if cpu - self.cpu0 >= self.heal.get("launch_min_cpu_s", 0.3) or fp != self.fp0:
             self.got_going = True
 
@@ -182,7 +205,7 @@ class Watch:
         if now - self.suspect_since < self.heal["confirm_s"]:
             return "SUSPECT", f"no progress for {int(idle)}s, still checking"
         return "STUCK", (f"no progress for {int(idle)}s: no CPU in the agent's processes, "
-                         "no change in the worktree or the job folder")
+                         "no change in the worktree, the job folder or the session transcript")
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
@@ -214,7 +237,7 @@ def run_watched(cmd: list[str], prompt: str, cwd, env: dict, log: Path, heal: di
 
     reader = threading.Thread(target=talk, daemon=True)
     reader.start()
-    watch = Watch(proc.pid, worktree, job_dir, heal, local, local_up)
+    watch = Watch(proc.pid, worktree, job_dir, heal, local, local_up, transcripts=transcript_dir(cwd))
     reason = ""
     snap_log = log.with_name(log.name + ".snapshot.txt")
     suspect_saved = False
