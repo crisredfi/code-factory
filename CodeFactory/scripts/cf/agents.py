@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 
 from . import models, paths, state, util, watchdog
@@ -67,12 +68,24 @@ def run_agent(prompt: str, model: str, cwd, log: Path, cfg: dict, dry: bool,
     cmd = [cfg["runner"]["command"], "-p", "--model", model, *cfg["runner"].get("extra_args", [])]
     if job_dir is not None:
         cmd += ["--add-dir", str(job_dir)]
+    marker = None
+    if cfg.get("fail_fast", {}).get("enabled", True):
+        marker = log.with_name(log.name + ".failfast.json")
+        marker.unlink(missing_ok=True)
+        hook = {"type": "command", "command": f"{sys.executable} {Path(__file__).resolve().parent.parent / 'failfast_hook.py'}"}
+        cmd += ["--settings", json.dumps({"hooks": {ev: [{"matcher": "Bash", "hooks": [hook]}]
+                                                    for ev in ("PreToolUse", "PostToolUse", "PostToolUseFailure")}})]
+        env = {**(env or os.environ), "CF_FAILFAST_FILE": str(marker)}
     if dry:
         return f"DRY RUN: {' '.join(cmd)} (prompt {len(prompt)} chars, cwd {cwd or '.'})"
     if not shutil.which(cmd[0]):
         raise FactoryError(f"runner not found on PATH: {cmd[0]}")
     code, _out = watchdog.run_watched(cmd, prompt, cwd, env or dict(os.environ), log, cfg["self_heal"],
-                                      **(watch or {}))
+                                      **(watch or {}), stop_file=marker)
+    if marker is not None and marker.exists():
+        hit = json.loads(marker.read_text())
+        raise watchdog.FailFast(f"{log.name.split('-')[0]} stopped at the first failed check: "
+                                f"{hit['command']}\n{hit['report']}")
     if code != 0:
         raise FactoryError(f"agent exited {code}, see {log}")
     return f"ok, log {log.name}"
@@ -167,7 +180,7 @@ def execute(job_id: str, items: list[dict], cfg: dict, dry: bool, out=print) -> 
             it = futs[fut]
             try:
                 tag, res = fut.result()
-            except watchdog.StuckAgent as e:
+            except (watchdog.StuckAgent, watchdog.FailFast) as e:
                 stuck = stuck or e
                 continue
             except FactoryError as e:

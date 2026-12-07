@@ -17,6 +17,7 @@ EDITABLE = {
     "self_heal.enabled": bool,
     "self_heal.stuck_after_s": int,
     "self_heal.fallback_model": str,
+    "fail_fast.enabled": bool,
     "scheduler.enabled": bool,
     "scheduler.interval_s": int,
 }

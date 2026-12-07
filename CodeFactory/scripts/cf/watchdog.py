@@ -37,6 +37,11 @@ class Stuck(Exception):
     """Raised inside the agent runner when the watchdog killed the run. The reason says why."""
 
 
+class FailFast(FactoryError):
+    """The builder ran a check (test, lint, build) that failed, and the fail-fast hook ended the run.
+    Nothing is retried: the job waits for feedback, with the failing lines as the reason."""
+
+
 class StuckAgent(FactoryError):
     """An agent stayed stuck through every retry. The stage cannot finish without a human."""
 
@@ -195,8 +200,11 @@ def _kill_group(proc: subprocess.Popen) -> None:
 
 def run_watched(cmd: list[str], prompt: str, cwd, env: dict, log: Path, heal: dict, *,
                 worktree: str | None, job_dir: Path, local: bool = False,
-                local_up: Callable[[], bool] | None = None) -> tuple[int, str]:
-    """Run an agent process and watch it. Returns (exit code, output) or raises Stuck after killing it."""
+                local_up: Callable[[], bool] | None = None, stop_file: Path | None = None) -> tuple[int, str]:
+    """Run an agent process and watch it. Returns (exit code, output) or raises Stuck after killing it.
+
+    stop_file is the fail-fast marker: the hook creates it when the agent's check failed. The run is killed
+    within a couple of seconds of it appearing, and the caller reads the marker to see why."""
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, start_new_session=True)
     result: dict[str, str] = {}
@@ -216,10 +224,18 @@ def run_watched(cmd: list[str], prompt: str, cwd, env: dict, log: Path, heal: di
         with open(snap_log, "a") as fh:
             fh.write(text)
 
+    last_check = 0.0
     while reader.is_alive():
-        reader.join(heal["poll_s"])
+        reader.join(min(2.0, heal["poll_s"]) if stop_file else heal["poll_s"])
         if not reader.is_alive():
             break
+        if stop_file is not None and stop_file.exists():
+            _kill_group(proc)
+            reader.join(10)
+            break
+        if stop_file is not None and time.monotonic() - last_check < heal["poll_s"]:
+            continue
+        last_check = time.monotonic()
         verdict, why = watch.check()
         if verdict == "SUSPECT" and not suspect_saved:
             suspect_saved = True
