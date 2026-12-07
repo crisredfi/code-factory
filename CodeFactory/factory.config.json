@@ -1,6 +1,6 @@
 {
   "github": {
-    "repo": "",
+    "repo": "crisredfi/Doomail",
     "queue_label": "factory",
     "priority_labels": {
       "P0": "priority:P0",
@@ -13,27 +13,80 @@
     "comments": true,
     "trusted_commenters": []
   },
-  "max_parallel_jobs": 2,
+  "max_parallel_jobs": 1,
   "max_parallel_subtasks": 3,
-  "max_rounds": 3,
-  "target_repo": "",
-  "worktree_dir": ".worktrees",
+  "max_rounds": 5,
+  "target_repo": "/Users/crisredfi/Documents/Github/gotemail-clone-research",
+  "worktree_dir": "/Users/crisredfi/dev/doomail-worktrees",
   "checks_command": "factory/checks.sh",
   "checks_timeout_s": 1800,
   "protected_paths": [
     "factory/checks.sh",
-    "factory/config.json"
+    "factory/config.json",
+    ".swiftlint.yml"
   ],
   "runner": {
     "command": "claude",
     "extra_args": [
       "--permission-mode",
       "acceptEdits",
+      "--allowedTools",
+      "Bash(make verify:*)",
+      "Bash(git push:*)",
+      "Bash(make lint:*)",
+      "Bash(swift test:*)",
+      "Bash(xcodebuild:*)",
+      "Bash(python3 -I:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git checkout:*)",
+      "Bash(git log:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(gh:*)",
+      "Bash(git ls-files:*)",
+      "Bash(git rev-list:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "Bash(cd:*)",
+      "Bash(ls:*)",
+      "Bash(cat:*)",
+      "Bash(grep:*)",
+      "Bash(find:*)",
+      "Bash(wc:*)",
       "Bash(bash -n:*)",
       "Bash(bash tests/imap:*)",
       "Bash(make test-integration:*)",
-      "Bash(make perf:*)"
-    ]
+      "Bash(make perf:*)",
+      "Bash(DOOMAIL_SKIP_KEYCHAIN=1 swift test:*)",
+      "Bash(DOOMAIL_SKIP_KEYCHAIN=1 DOOMAIL_SKIP_INTEGRATION=1 swift test:*)",
+      "Bash(DOOMAIL_SKIP_INTEGRATION=1 DOOMAIL_SKIP_KEYCHAIN=1 swift test:*)",
+      "Bash(xcrun:*)",
+      "Read(/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/**)",
+      "Bash(tail:*)",
+      "Bash(head:*)",
+      "Bash(echo:*)",
+      "Bash(sed -n:*)",
+      "Bash(awk:*)",
+      "Bash(pgrep:*)",
+      "Bash(git:*)",
+      "Bash(make:*)",
+      "Bash(swift:*)",
+      "Bash(swiftc:*)",
+      "Bash(swiftlint:*)",
+      "Bash(mkdir:*)",
+      "--disallowedTools",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean:*)"
+    ],
+    "env": {
+      "DOOMAIL_SKIP_INTEGRATION": "1",
+      "DOOMAIL_SKIP_KEYCHAIN": "1"
+    }
   },
   "models": {
     "claude": [
@@ -44,7 +97,9 @@
     ],
     "local": {
       "command": "lms",
-      "base_url": "http://localhost:1234",
+      "provider": "external",
+      "base_url": "http://127.0.0.1:8000",
+      "auth_token_env": "OMLX_API_KEY",
       "auth_token": "lmstudio",
       "unload_others": true,
       "context_length": 200000,
@@ -56,13 +111,13 @@
     "poll_s": 15,
     "confirm_s": 60,
     "stuck_after_s": 900,
-    "local_stuck_after_s": 1800,
-    "launch_grace_s": 300,
-    "launch_min_cpu_s": 0.3,
-    "max_run_s": 5400,
+    "local_stuck_after_s": 900,
+    "max_run_s": 10800,
     "max_retries": 2,
     "fallback_model": "",
-    "max_step_errors": 3
+    "max_step_errors": 3,
+    "launch_grace_s": 300,
+    "launch_min_cpu_s": 0.3
   },
   "stages": {
     "intake": {
@@ -75,7 +130,7 @@
     },
     "build": {
       "agent": "factory-builder",
-      "model": "claude-opus-5-5"
+      "model": "claude-sonnet-5-5"
     }
   },
   "reviewers": {
@@ -145,17 +200,34 @@
   },
   "auto_merge": {
     "enabled": true,
-    "max_risk": "MEDIUM"
+    "max_risk": "HIGH"
   },
   "local_state_paths": [
     ".claude/",
     ".build/",
     "DerivedData/",
     ".swiftpm/",
-    ".DS_Store"
+    ".DS_Store",
+    "project.xcworkspace/"
   ],
+  "fail_fast": {
+    "enabled": true
+  },
   "scheduler": {
-    "enabled": true,
-    "interval_s": 300
+    "enabled": false,
+    "interval_s": 60
+  },
+  "_coding_qwen_parked": {
+    "default": "local:qwen3.6-35b-a3b-splash",
+    "hard": "local:qwen3.8-27b-splash"
+  },
+  "test_registration": [
+    {
+      "files": "AppTests/*.swift",
+      "project": "DooMail.xcodeproj/project.pbxproj"
+    }
+  ],
+  "intake": {
+    "high_risk_needs_human": false
   }
 }
