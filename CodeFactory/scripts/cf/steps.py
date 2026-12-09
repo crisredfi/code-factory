@@ -132,8 +132,9 @@ def step_job(job_id: str, cfg: dict, dry: bool = False, out=print) -> None:
             _run_stage(job_id, cfg, dry, out)
         except watchdog.FailFast as e:
             st = state.load_state(job_id)
-            state.set_state(st, "NEEDS_HUMAN", f"fail-fast: {e}")
-            out(f"{job_id}: NEEDS_HUMAN (fail-fast: {e})")
+            to, note = decide.fail_fast_outcome(st, cfg, str(e))
+            state.set_state(st, to, note)
+            out(f"{job_id}: {to} ({note})")
             return
         except watchdog.StuckAgent as e:
             st = state.load_state(job_id)
