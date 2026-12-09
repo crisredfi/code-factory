@@ -23,6 +23,13 @@ def apply(job_id: str, cfg: dict) -> tuple[str, str]:
         # The output this stage produced is not valid: its agents run again on the next attempt.
         _forget_stage(job_id)
         raise
+    if to == "REVIEW" and st["state"] == "BUILD":
+        # The build passed its gate: show the work on GitHub now, as a draft, while the reviews run. A failure here
+        # is noted and retried when the job reaches MERGE_PENDING; it does not send the build back.
+        try:
+            note = f"{note}; draft PR {lifecycle.open_draft_pr(st, cfg)}"
+        except FactoryError as e:
+            note = f"{note}; draft PR not opened yet: {e}"
     if to == "MERGE_PENDING":
         # Gate and every reviewer passed: the flow pushes and opens the PR. A failure here leaves the job
         # where it was, so the next tick retries it.

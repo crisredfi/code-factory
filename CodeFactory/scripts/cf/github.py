@@ -33,11 +33,21 @@ def create_issue(cfg: dict, title: str, body: str, labels: list[str] | None = No
     return int(url.rstrip("/").split("/")[-1])
 
 
-def create_pr(cfg: dict, branch: str, base: str, title: str, body_file: Path) -> str:
-    """Open a ready (not draft) PR from the job's branch. Returns its URL. Draft PRs cannot be merged."""
+def create_pr(cfg: dict, branch: str, base: str, title: str, body_file: Path, draft: bool = False) -> str:
+    """Open a PR from the job's branch and return its URL. A draft shows the work on GitHub while reviews run;
+    it cannot be merged until `mark_ready`. Without `draft`, the PR is ready for review at once."""
+    flags = ["--draft"] if draft else []
     out = util.gh("pr", "create", *_in_repo(), "--base", base, "--head", branch,
-                  "--title", title, "--body-file", str(body_file))
+                  "--title", title, "--body-file", str(body_file), *flags)
     return out.strip().splitlines()[-1]
+
+
+def edit_pr_body(pr_url: str, body_file: Path) -> None:
+    util.gh("pr", "edit", pr_url, "--body-file", str(body_file))
+
+
+def mark_ready(pr_url: str) -> None:
+    util.gh("pr", "ready", pr_url)
 
 
 def merge_pr(pr_url: str, method: str) -> None:

@@ -32,22 +32,50 @@ def merge_job(st: dict, cfg: dict, dry: bool) -> str:
     return f"merged {st['pr_url']}"
 
 
-def publish_pr(st: dict, cfg: dict) -> str:
-    """The flow pushes the job's branch and opens its PR, after the gate and every reviewer pass.
+def _pr_body_file(st: dict) -> Path:
+    body_file = state.job_dir(st["job_id"]) / "pr-body.md"
+    body_file.write_text(pr_body(st))
+    return body_file
 
-    The push always runs, so commits from a revise round reach the remote. The PR is created once; a PR the
-    builder already named in build.md (DRAFT_PR) is kept. The body carries the build summary, the gate
-    output and the reviewer verdicts, so a reader sees what was checked.
+
+def open_draft_pr(st: dict, cfg: dict) -> str:
+    """The build passed its gate: push the branch and open a draft PR, so the work can be read on GitHub while the
+    reviews run. Every later gate pass pushes again and refreshes the body, so the draft always shows the latest
+    commit. A PR the builder named in build.md is not ours, so it is left alone."""
+    wt = Path(st["worktree"]) if st.get("worktree") else None
+    if wt is None or not wt.exists():
+        raise FactoryError("no worktree to publish from")
+    util.git(wt, "push", "-u", "origin", st["branch"])
+    body_file = _pr_body_file(st)
+    if st.get("pr_url"):
+        if st.get("pr_draft"):
+            github.edit_pr_body(st["pr_url"], body_file)
+        return st["pr_url"]
+    title = st.get("title") or f"Issue #{st['issue']}"
+    url = github.create_pr(cfg, st["branch"], cfg["github"]["base_branch"], title, body_file, draft=True)
+    st["pr_url"] = url
+    st["pr_draft"] = True
+    return url
+
+
+def publish_pr(st: dict, cfg: dict) -> str:
+    """Every gate and reviewer passed: push the branch, put the final body (with the reviews) on the PR, and mark a
+    draft ready for review so it can be merged. A PR the builder named is kept as it is.
+
+    The push always runs, so commits from a revise round reach the remote. Without a PR (the draft step did not
+    run), one is opened ready for review.
     """
     wt = Path(st["worktree"]) if st.get("worktree") else None
     if wt is None or not wt.exists():
         raise FactoryError("no worktree to publish from")
     util.git(wt, "push", "-u", "origin", st["branch"])
+    body_file = _pr_body_file(st)
     if st.get("pr_url"):
+        if st.get("pr_draft"):
+            github.edit_pr_body(st["pr_url"], body_file)
+            github.mark_ready(st["pr_url"])
+            st["pr_draft"] = False
         return st["pr_url"]
-    jd = state.job_dir(st["job_id"])
-    body_file = jd / "pr-body.md"
-    body_file.write_text(pr_body(st))
     title = st.get("title") or f"Issue #{st['issue']}"
     url = github.create_pr(cfg, st["branch"], cfg["github"]["base_branch"], title, body_file)
     st["pr_url"] = url
