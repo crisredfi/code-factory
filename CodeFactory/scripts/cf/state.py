@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import paths, util
-from .model import COLUMNS, PRIORITIES, TRANSITIONS
+from .model import COLUMNS, TRANSITIONS
 from .util import FactoryError, now
 
 LOCK = threading.RLock()
@@ -105,12 +105,26 @@ def round_dir(st: dict) -> Path:
     return job_dir(st["job_id"]) / f"round-{st['round']}"
 
 
+def entered_at(job_id: str, col: str) -> str:
+    """When the job last entered `col`: the newest history entry that moved it there (ISO time, so it sorts)."""
+    st = load_state(job_id)
+    for h in reversed(st.get("history", [])):
+        if h.get("to") == col:
+            return h.get("at", "")
+    return st.get("updated_at", "")
+
+
+def newest_first(rows: list[dict], entered=entered_at) -> list[dict]:
+    """Newest entry first: the job that entered its column most recently is at the top. Ties keep job-id order."""
+    ordered = sorted(rows, key=lambda r: r["job_id"])
+    return sorted(ordered, key=lambda r: entered(r["job_id"], r["state"]), reverse=True)
+
+
 def render_board() -> None:
     jobs = list(load_index()["jobs"].values())
     lines = ["# CodeFactory board", "", f"_Generated {now()} by `scripts/factory.py`. Do not edit by hand._", ""]
     for col in COLUMNS:
-        rows = sorted((j for j in jobs if j["state"] == col),
-                      key=lambda j: (PRIORITIES.index(j["priority"]), j["queue_pos"]))
+        rows = newest_first([j for j in jobs if j["state"] == col])
         lines.append(f"## {col} ({len(rows)})")
         lines += [f"- **{j['priority']}** `{j['job_id']}` {j['title']}" for j in rows] or ["_empty_"]
         lines.append("")
