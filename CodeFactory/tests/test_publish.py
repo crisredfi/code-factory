@@ -101,5 +101,82 @@ class PublishAndMerge(Base):
         self.assertFalse(create.called)
 
 
+
+class DraftPR(Base):
+    """The PR is opened as a draft when the build passes its gate, refreshed on every later pass, and marked
+    ready when the reviews have passed."""
+
+    def job_at_gate_pass(self):
+        st = state.new_state("issue-9", 9, "Add thing", "https://x/9", ["factory"], self.cfg_now(), 1)
+        st.update(state="BUILD", branch="factory/issue-9", worktree=str(self.tmp), round=1, round_limit=3)
+        state.save_state(st)
+        self.write("issue-9", "round-1/checks.md", "GATE: PASS\nCOMMIT: abc\n\n## Summary\n- checks passed\n")
+        self.write("issue-9", "build.md", "STATUS: READY\n\nAdds the thing.\n")
+        return st
+
+    def test_the_build_gate_pass_opens_one_draft_then_refreshes_it(self):
+        st = self.job_at_gate_pass()
+        with mock.patch.object(lifecycle.util, "git"), \
+             mock.patch.object(github, "create_pr", return_value="https://x/pull/60") as create, \
+             mock.patch.object(github, "edit_pr_body") as edit:
+            url = lifecycle.open_draft_pr(st, self.cfg_now())
+            self.assertEqual(url, "https://x/pull/60")
+            self.assertTrue(create.call_args.kwargs["draft"])
+            self.assertTrue(st["pr_draft"])
+            state.save_state(st)  # apply() saves the job right after the draft step
+            lifecycle.open_draft_pr(state.load_state("issue-9"), self.cfg_now())
+        self.assertEqual(create.call_count, 1, "the draft is opened once")
+        self.assertEqual(edit.call_count, 1, "a later gate pass refreshes the body")
+
+    def test_merge_time_publish_marks_the_draft_ready_and_updates_its_body(self):
+        st = self.job_at_gate_pass()
+        st.update(pr_url="https://x/pull/60", pr_draft=True)
+        state.save_state(st)
+        with mock.patch.object(lifecycle.util, "git"), \
+             mock.patch.object(github, "edit_pr_body") as edit, \
+             mock.patch.object(github, "mark_ready") as ready, \
+             mock.patch.object(github, "create_pr") as create:
+            st = state.load_state("issue-9")
+            url = lifecycle.publish_pr(st, self.cfg_now())
+            state.save_state(st)  # apply() saves the job right after the publish step
+        self.assertEqual(url, "https://x/pull/60")
+        ready.assert_called_once_with("https://x/pull/60")
+        self.assertEqual(edit.call_count, 1)
+        self.assertFalse(create.called)
+        self.assertFalse(state.load_state("issue-9")["pr_draft"])
+
+    def run_build_to_review(self, draft_side_effect=None):
+        st = self.job_at_gate_pass()
+        decide.DECIDERS["BUILD"] = lambda st, cfg: ("REVIEW", "gate PASS in round 1")
+        self.addCleanup(lambda: decide.DECIDERS.__setitem__("BUILD", decide.decide_build))
+        with mock.patch.object(lifecycle, "open_draft_pr", return_value="https://x/pull/61",
+                               side_effect=draft_side_effect) as draft:
+            to, note = steps.apply("issue-9", self.cfg_now())
+        return to, note, draft
+
+    def test_a_passing_build_moves_to_review_with_a_draft_pr(self):
+        to, note, draft = self.run_build_to_review()
+        self.assertEqual(to, "REVIEW")
+        self.assertTrue(draft.called)
+        self.assertIn("draft PR https://x/pull/61", note)
+
+    def test_a_failed_draft_does_not_send_the_build_back(self):
+        to, note, _ = self.run_build_to_review(draft_side_effect=FactoryError("gh offline"))
+        self.assertEqual(to, "REVIEW")
+        self.assertIn("draft PR not opened yet", note)
+
+    def test_a_pr_the_builder_named_is_never_edited_or_marked_ready(self):
+        st = self.job_at_gate_pass()
+        st["pr_url"] = "https://x/pull/7"
+        state.save_state(st)
+        with mock.patch.object(lifecycle.util, "git"), \
+             mock.patch.object(github, "edit_pr_body") as edit, \
+             mock.patch.object(github, "mark_ready") as ready:
+            lifecycle.open_draft_pr(state.load_state("issue-9"), self.cfg_now())
+            lifecycle.publish_pr(state.load_state("issue-9"), self.cfg_now())
+        self.assertFalse(edit.called)
+        self.assertFalse(ready.called)
+
+
 if __name__ == "__main__":
     unittest.main()
