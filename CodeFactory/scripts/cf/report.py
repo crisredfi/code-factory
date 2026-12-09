@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 from . import models, state
-from .model import ACTIVE, COLUMNS, PRIORITIES
+from .model import ACTIVE, COLUMNS
 from .util import waves
 
 
@@ -15,7 +15,7 @@ def status(cfg: dict) -> str:
     active = sum(1 for r in rows if r["state"] in ACTIVE)
     out = [f"capacity: {active}/{cfg['max_parallel_jobs']} active jobs", ""]
     for col in COLUMNS:
-        cards = sorted((r for r in rows if r["state"] == col), key=lambda r: (PRIORITIES.index(r["priority"]), r["queue_pos"]))
+        cards = state.newest_first([r for r in rows if r["state"] == col])
         if not cards and col in {"REJECTED", "FAILED"}:
             continue
         out.append(f"{col} ({len(cards)})")
