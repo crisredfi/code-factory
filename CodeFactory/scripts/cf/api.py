@@ -288,6 +288,89 @@ def job_files(job_id: str) -> list[str]:
                   if p.is_file() and p.suffix in {".md", ".json", ".log"} and p.name != ".lock")
 
 
+LIVE_TAIL_LINES = 60
+
+
+def job_running(job_id: str) -> bool:
+    """A step holds the job lock while its agent runs, so a held lock means the job is running now."""
+    try:
+        with state.job_lock(job_id):
+            return False
+    except FactoryError:
+        return True
+
+
+def transcript_activity(worktree: str | None, limit: int = 40) -> tuple[list[str], int | None, str | None]:
+    """The newest agent session transcript for a worktree, as short lines (agent text, tool calls, results).
+
+    The agent runs with `claude -p`, so its log only fills when it exits. Its session transcript is written as it
+    works, so this is the live view. Returns (lines, seconds since last write, transcript name)."""
+    if not worktree:
+        return [], None, None
+    from . import watchdog
+    folder = watchdog.transcript_dir(worktree)
+    if folder is None or not folder.is_dir():
+        return [], None, None
+    files = sorted((f for f in folder.glob("*.jsonl") if f.is_file()), key=lambda f: f.stat().st_mtime)
+    if not files:
+        return [], None, None
+    newest = files[-1]
+    age = max(0, round(time.time() - newest.stat().st_mtime))
+    with newest.open("rb") as fh:
+        fh.seek(0, 2)
+        fh.seek(max(0, fh.tell() - 262144))
+        raw = fh.read().decode("utf-8", "replace").splitlines()[1:]  # the first line may start mid-record
+    lines: list[str] = []
+    for row in raw:
+        try:
+            event = json.loads(row)
+        except ValueError:
+            continue
+        message = event.get("message") or {}
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for item in content:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") == "text" and event.get("type") == "assistant" and item.get("text", "").strip():
+                lines.append("agent: " + " ".join(item["text"].split())[:200])
+            elif item.get("type") == "tool_use":
+                inp = item.get("input") or {}
+                detail = inp.get("command") or inp.get("file_path") or inp.get("pattern") or inp.get("description") or ""
+                lines.append(f"tool {item.get('name', '?')}: " + " ".join(str(detail).split())[:160])
+            elif item.get("type") == "tool_result":
+                text = item.get("content")
+                if isinstance(text, list):
+                    text = " ".join(str(x.get("text", "")) for x in text if isinstance(x, dict))
+                first = " ".join(str(text or "").split())[:140]
+                if first:
+                    lines.append("  result: " + first)
+    return lines[-limit:], age, newest.name
+
+
+def job_live(job_id: str) -> dict:
+    """What the drawer shows while a job runs: where it is, whether a step holds it, and the newest log's tail."""
+    st = state.load_state(job_id)
+    logs_dir = state.job_dir(job_id) / "logs"
+    logs = sorted((p for p in logs_dir.glob("*.log") if p.is_file()), key=lambda p: p.stat().st_mtime) if logs_dir.is_dir() else []
+    newest = logs[-1] if logs else None
+    tail, age = [], None
+    if newest is not None:
+        age = max(0, round(time.time() - newest.stat().st_mtime))
+        # the last 64 KB is enough for the last lines of any log, without reading a large file whole
+        with newest.open("rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(0, fh.tell() - 65536))
+            tail = fh.read().decode("utf-8", "replace").splitlines()[-LIVE_TAIL_LINES:]
+    running = job_running(job_id)
+    activity, activity_age, transcript = transcript_activity(st.get("worktree")) if running else ([], None, None)
+    return {"job_id": job_id, "state": st["state"], "phase": st.get("phase"), "round": st.get("round", 0),
+            "running": running, "log": newest.name if newest else None,
+            "log_age_s": age, "tail": tail,
+            "activity": activity, "activity_age_s": activity_age, "transcript": transcript}
+
+
 def spawn(args: list[str]) -> None:
     """Run `factory.py <args>` detached, so a click returns immediately."""
     subprocess.Popen([sys.executable, str(paths.ENTRY), *args], cwd=str(paths.ROOT),
@@ -326,6 +409,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/state":
                 with state.LOCK:
                     return self.send_json(api_state(cfg))
+            m = re.fullmatch(r"/api/job/([^/]+)/live", url.path)
+            if m:
+                return self.send_json(job_live(safe_job(m.group(1))))
             m = re.fullmatch(r"/api/job/([^/]+)/files", url.path)
             if m:
                 return self.send_json({"files": job_files(safe_job(m.group(1)))})
