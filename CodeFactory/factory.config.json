@@ -16,6 +16,7 @@
   "max_parallel_jobs": 1,
   "max_parallel_subtasks": 3,
   "max_rounds": 5,
+  "max_stuck_rounds": 5,
   "target_repo": "/Users/crisredfi/Documents/Github/gotemail-clone-research",
   "worktree_dir": "/Users/crisredfi/dev/doomail-worktrees",
   "checks_command": "factory/checks.sh",
