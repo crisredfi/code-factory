@@ -13,6 +13,19 @@ from . import models, paths, state, util, watchdog
 from .util import FactoryError
 
 
+USAGE_LIMIT = re.compile(r"hit your .*? limit \u00b7 resets ([^\n]+)")
+
+
+def usage_limit_reset(log: Path) -> str | None:
+    """The reset time from a runner usage-limit message in the log, or None."""
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m = USAGE_LIMIT.search(text)
+    return m.group(1).strip() if m else None
+
+
 def load_agent(name: str) -> str:
     """The agent's markdown body, without its frontmatter."""
     p = paths.AGENTS / f"{name}.md"
@@ -87,6 +100,9 @@ def run_agent(prompt: str, model: str, cwd, log: Path, cfg: dict, dry: bool,
         raise watchdog.FailFast(f"{log.name.split('-')[0]} stopped at the first failed check: "
                                 f"{hit['command']}\n{hit['report']}")
     if code != 0:
+        reset = usage_limit_reset(log)
+        if reset:
+            raise util.RunnerLimit(f"runner usage limit, resets {reset}")
         raise FactoryError(f"agent exited {code}, see {log}")
     return f"ok, log {log.name}"
 

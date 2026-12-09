@@ -1,10 +1,14 @@
 """Run a job's stage: call its agents, then apply the gate. This is what `step` and `tick` use."""
 from __future__ import annotations
 
+import datetime as dt
+
 from . import agents, decide, gate, lifecycle, reviewers, state, watchdog
 from .decide import validate_plan
 from . import util
 from .util import FactoryError, waves
+
+RUNNER_WAIT_MINUTES = 30  # a usage-limit wait; the limit resets on its own schedule
 
 
 def apply(job_id: str, cfg: dict) -> tuple[str, str]:
@@ -114,6 +118,9 @@ def step_job(job_id: str, cfg: dict, dry: bool = False, out=print) -> None:
     with state.job_lock(job_id):
         try:
             st = state.load_state(job_id)
+            if st.get("retry_after") and st["retry_after"] > util.now() and not dry:
+                out(f"{job_id}: waiting for the runner usage limit until {st['retry_after']}")
+                return
             changed = gate.repoint_worktree(st, cfg)
             if not st.get("worktree") and st["state"] in ("BUILD", "REVIEW") and not dry:
                 # A job that reached BUILD without a checkout (for example after a human approved a HIGH-risk
@@ -133,6 +140,11 @@ def step_job(job_id: str, cfg: dict, dry: bool = False, out=print) -> None:
             state.set_state(st, "NEEDS_HUMAN", f"self-heal gave up: {e}")
             out(f"{job_id}: NEEDS_HUMAN (self-heal gave up: {e})")
             return
+        except util.RunnerLimit as e:
+            if dry:
+                raise
+            _record_wait(job_id, str(e), out)
+            return
         except FactoryError as e:
             if dry:
                 raise
@@ -140,6 +152,19 @@ def step_job(job_id: str, cfg: dict, dry: bool = False, out=print) -> None:
             return
         if not dry:
             _clear_error(job_id)
+
+
+def _record_wait(job_id: str, message: str, out) -> None:
+    """The runner hit its usage limit: pause this job for RUNNER_WAIT_MINUTES. Not an error, so it is never
+    counted toward max_step_errors and never sends the job to NEEDS_HUMAN."""
+    st = state.load_state(job_id)
+    until = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=RUNNER_WAIT_MINUTES))
+    st["retry_after"] = until.strftime("%Y-%m-%dT%H:%M:%SZ")
+    note = f"waiting: {message}; retry after {st['retry_after']}"
+    if not (st.get("history") and st["history"][-1]["note"] == note):
+        st["history"].append({"at": util.now(), "from": st["state"], "to": st["state"], "note": note})
+    state.save_state(st)
+    out(f"{job_id}: {note}")
 
 
 def _record_error(job_id: str, cfg: dict, message: str, out) -> None:
