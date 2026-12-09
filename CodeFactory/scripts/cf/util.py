@@ -13,6 +13,10 @@ class FactoryError(Exception):
     """A gate or precondition failed. Shown to the operator; state is left unchanged."""
 
 
+class RunnerLimit(FactoryError):
+    """The runner (Claude Code) hit its usage limit. Not a job error: the job waits and is not counted."""
+
+
 def now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
