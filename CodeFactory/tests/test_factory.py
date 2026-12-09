@@ -52,6 +52,7 @@ class Base(unittest.TestCase):
         self.cfg["auto_split"] = {"enabled": False}  # spec-step tests build; test_autosplit turns it on
         self.cfg["github"]["comments"] = False  # no gh calls unless a test turns it on
         self.cfg["auto_merge"]["enabled"] = False  # tests never merge a real PR; a test turns it on explicitly
+        self.cfg["auto_merge"]["max_risk"] = "MEDIUM"  # the real config allows HIGH; tests pin the stricter limit
         util.write_json(paths.CONFIG, self.cfg)
         self.quiet = lambda *a, **k: None
 
@@ -626,6 +627,7 @@ class Answers(Base):
 class Api(Base):
     def setUp(self):
         super().setUp()
+        self.make_repo()  # feedback on a job without a worktree creates one, which needs a target repo
         self.sync([issue(40, "api job")])
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), api.Handler)
         self.port = self.srv.server_address[1]
@@ -683,7 +685,8 @@ class Api(Base):
         self.call("POST", "/api/job/issue-40/set", {"state": "NEEDS_HUMAN", "force": True})
         code, _ = self.call("POST", "/api/job/issue-40/feedback", {"text": "try again"})
         self.assertEqual(code, 200)
-        self.assertEqual(state.load_state("issue-40")["state"], "BUILD")
+        # issue-40 never had a worktree, so an approval goes through SPEC first (see lifecycle.feedback_job)
+        self.assertEqual(state.load_state("issue-40")["state"], "SPEC")
 
 
 class Dashboard(Base):
