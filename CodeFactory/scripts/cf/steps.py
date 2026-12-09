@@ -56,12 +56,27 @@ def apply(job_id: str, cfg: dict) -> tuple[str, str]:
     return to, note
 
 
+def _review_is_valid(job_id: str, st: dict, tag: str) -> bool:
+    """A reviewer whose verdict file for this round is already valid keeps its run: a passed review is never run
+    again because the stage's decision failed for some other reviewer's file."""
+    if not tag.startswith("review-"):
+        return False
+    doc = state.read_doc(job_id, f"round-{st['round']}/{tag}.md")
+    verdict = decide.first_word(decide.field(doc or "", "VERDICT"))
+    verdict = decide.VERDICT_ALIASES.get(verdict, verdict)
+    risk = decide.first_word(decide.field(doc or "", "RISK"))
+    return verdict in decide.REVIEW_VERDICTS and risk in decide.RISKS
+
+
 def _forget_stage(job_id: str) -> None:
     """Forget the stage's runs so they run again, except coders: their edits are already in the worktree,
-    and a coder that ran again would apply them twice. Only the orchestrator's run is retried."""
+    and a coder that ran again would apply them twice. Reviewers with a valid verdict keep their run.
+    Only the orchestrator's run and the reviewers without a valid verdict are retried."""
     st = state.load_state(job_id)
     prefix = f"{st['state']}|{st.get('phase')}|{st.get('round')}|"
-    kept = [k for k in st.get("done", []) if not k.startswith(prefix) or k.rsplit("|", 1)[-1].startswith("revise-code")]
+    kept = [k for k in st.get("done", [])
+            if not k.startswith(prefix) or k.rsplit("|", 1)[-1].startswith("revise-code")
+            or _review_is_valid(job_id, st, k.rsplit("|", 1)[-1])]
     if len(kept) != len(st.get("done", [])):
         st["done"] = kept
         state.save_state(st)
