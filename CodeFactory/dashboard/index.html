@@ -113,6 +113,10 @@
   .meta { font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
   .actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
   .hint { font-size: 11.5px; color: var(--changes); margin-top: 6px; }
+  .live { border-bottom: 1px solid var(--line); padding: 8px 10px; font-size: 12px; }
+  .live:empty { display: none; }
+  .live .live-status { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .live .tail { max-height: 220px; overflow-y: auto; margin: 6px 0 0; font-family: var(--mono); font-size: 11px; white-space: pre-wrap; color: var(--muted); }
   .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--active); animation: p 1.6s infinite; }
   @keyframes p { 50% { opacity: .25; } }
   @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
@@ -179,7 +183,7 @@
   <div class="dbody">
     <section class="story" id="d-story"></section>
     <nav class="flist" id="d-files"></nav>
-    <div class="fview"><pre id="d-text">Select a file.</pre></div>
+    <div class="fview"><div class="live" id="d-live"></div><pre id="d-text">Select a file.</pre></div>
   </div>
 </section>
 
@@ -433,7 +437,28 @@ async function openDrawer(id) {
   $('drawer').classList.add('open'); $('scrim').classList.add('open')
   renderDrawerHead()
   await loadFiles()
+  await refreshLive()
 }
+
+// Live strip: while the drawer is open, show what the job is doing now and the tail of its newest log.
+async function refreshLive() {
+  if (!openJob) return
+  try {
+    const l = await api('GET', `/api/job/${openJob}/live`)
+    const status = l.running
+      ? `<span class="pulse" aria-label="running"></span> running · ${esc(l.phase || l.state)} · round ${l.round || 0}`
+      : `idle · ${esc(l.state)}${l.round ? ' · round ' + l.round : ''}`
+    const act = l.activity && l.activity.length
+    const log = act
+      ? `live from the agent session · last activity ${l.activity_age_s}s ago`
+      : (l.log == null ? 'no log yet' : `${esc(l.log)} · last write ${l.log_age_s}s ago`)
+    const body = act ? l.activity : l.tail
+    $('d-live').innerHTML = `<div class="live-status">${status}</div><small class="muted">${log}</small><pre class="tail">${esc(body.join('\n'))}</pre>`
+    const tail = $('d-live').querySelector('.tail')
+    if (tail) tail.scrollTop = tail.scrollHeight
+  } catch (e) { $('d-live').textContent = e.message }
+}
+setInterval(refreshLive, 2000)
 
 function closeDrawer() {
   openJob = null; openFile = null
