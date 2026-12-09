@@ -39,7 +39,8 @@ class Stuck(Exception):
 
 class FailFast(FactoryError):
     """The builder ran a check (test, lint, build) that failed, and the fail-fast hook ended the run.
-    Nothing is retried: the job waits for feedback, with the failing lines as the reason."""
+    The job goes back to the coder with the failing output, as a blocked build does; a human is asked only
+    after max_stuck_rounds of these in a row."""
 
 
 class StuckAgent(FactoryError):

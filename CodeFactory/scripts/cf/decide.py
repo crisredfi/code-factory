@@ -166,6 +166,13 @@ def _blocked(st: dict, cfg: dict, reason: str) -> tuple[str, str]:
     return "BUILD", f"builder blocked, sent back to the coder as round {st['round']}: {reason[:120]}"
 
 
+def fail_fast_outcome(st: dict, cfg: dict, reason: str) -> tuple[str, str]:
+    """A check the builder ran failed and ended its run (fail-fast). A real failure and a flaky one look the same
+    here, so it gets the same treatment as a blocked build: the failing output goes to the next coder round, and the
+    job waits for a human only once max_stuck_rounds is spent. Parking it at once lost jobs to a flaky test."""
+    return _blocked(st, cfg, "a check failed and ended the run: " + reason)
+
+
 def decide_build(st: dict, cfg: dict) -> tuple[str, str]:
     job = st["job_id"]
     if st.get("phase") in (None, "plan"):
