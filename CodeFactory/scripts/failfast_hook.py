@@ -41,10 +41,24 @@ def response_text(resp) -> str:
     return json.dumps(resp) if resp is not None else ""
 
 
+COMPILE_FAILED = re.compile(r"SwiftCompile|BUILD FAILED|Build failed|has no member|cannot find .* in scope|"
+                            r"unresolved identifier", re.I)
+
+
 def verdict(command: str, text: str, is_error: bool):
-    """Return None when the run is fine or exempt, else a short failure report."""
-    if not VERIFY.search(command) or RED_OK.search(command):
+    """Return None when the run is fine or exempt, else a short failure report.
+
+    A red run (its log or label contains "red") is exempt only when the test compiled and failed on an assertion.
+    A red run that did not compile is a broken test, not a red test, and it stops the run like any failed check."""
+    if not VERIFY.search(command):
         return None
+    if RED_OK.search(command):
+        if not COMPILE_FAILED.search(text):
+            return None
+        lines = [ln.strip()[:220] for ln in text.splitlines() if FAIL_LINE.search(ln)]
+        return ("A red run must compile and fail on an assertion. This one did not compile, so it shows nothing about "
+                "the behaviour. Stub the missing types or members first, then run the test red again.\n"
+                + "\n".join(lines[:12]))
     codes = [int(c) for c in EXIT_ECHO.findall(text)]
     failed = is_error or any(c != 0 for c in codes)
     if not failed and not codes:

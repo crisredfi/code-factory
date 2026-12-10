@@ -173,6 +173,13 @@ def fail_fast_outcome(st: dict, cfg: dict, reason: str) -> tuple[str, str]:
     return _blocked(st, cfg, "a check failed and ended the run: " + reason)
 
 
+def pending_subtasks(st: dict, plan: dict) -> list[str]:
+    """Ids of the plan's subtasks that have no success record in any round of this job."""
+    done = st.get("done", [])
+    return [sub["id"] for sub in plan.get("subtasks", [])
+            if not any(k.rsplit("|", 1)[-1] == f"sub-{sub['id']}" for k in done)]
+
+
 def decide_build(st: dict, cfg: dict) -> tuple[str, str]:
     job = st["job_id"]
     if st.get("phase") in (None, "plan"):
@@ -197,6 +204,13 @@ def decide_build(st: dict, cfg: dict) -> tuple[str, str]:
         return _blocked(st, cfg, section(doc, "Blocked") or "see build.md")
     if status != "READY":
         raise FactoryError("build.md needs 'STATUS: READY | BLOCKED'")
+    # A build is not done while planned subtasks have not run successfully. The subtask waves stop at the first
+    # failed check, so a later wave may never have run; the gate must not see that partial work.
+    plan_file = state.job_dir(job) / "build" / "plan.json"
+    missing = pending_subtasks(st, validate_plan(job, cfg)) if plan_file.exists() else []
+    if missing:
+        st["phase"] = "subtasks"
+        return "BUILD", f"{len(missing)} subtask(s) have not run yet ({', '.join(missing)}): running them before the gate"
     named = (field(doc, "DRAFT_PR").split() or [""])[0]  # first word, case kept: it is a URL
     if named.startswith("https://"):  # anything else is prose, not a link
         st["pr_url"] = named

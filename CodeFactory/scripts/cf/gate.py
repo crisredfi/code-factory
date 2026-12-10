@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fnmatch
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -146,6 +147,36 @@ def criteria_problems(spec: str, build: str) -> list[str]:
     return out
 
 
+RED_LINE = re.compile(r"^RED:\s*\S", re.M)
+GREEN_LINE = re.compile(r"^GREEN:\s*\S", re.M)
+
+
+def tdd_problems(plan: dict, reports: dict[str, str]) -> list[str]:
+    """Test-first evidence. Every subtask that covers a criterion must record a RED line in its report: the failing
+    test and its assertion. An implementation subtask also records a GREEN line. A test that was never seen to fail
+    proves nothing, and neither does one that failed to compile (the hook refuses those runs as red).
+    `reports` maps subtask id to the text of build/subtasks/<id>.md."""
+    out = []
+    for sub in plan.get("subtasks", []):
+        if not sub.get("covers"):
+            continue
+        doc = reports.get(sub["id"], "")
+        if not RED_LINE.search(doc):
+            out.append(f"{sub['id']} has no RED line in build/subtasks/{sub['id']}.md: name the failing test and its "
+                       "assertion, from a run that compiled")
+        if sub.get("specialist") != "test-engineer" and not GREEN_LINE.search(doc):
+            out.append(f"{sub['id']} has no GREEN line in build/subtasks/{sub['id']}.md: name the same test and its "
+                       "passing result")
+    return out
+
+
+def _plan(job_id: str) -> dict:
+    try:
+        return json.loads(state.read_doc(job_id, "build/plan.json") or "{}")
+    except ValueError:
+        return {}
+
+
 def extra_checks(changed: list[str], rules: list[dict]) -> list[dict]:
     """The rules whose `when` globs match a changed file. The base checks script runs for every branch; a rule adds
     a check that only some changes need (DooMail: the App target's tests, which the base script only compiles)."""
@@ -205,6 +236,10 @@ def run_gate(st: dict, cfg: dict) -> str:
     problems.extend(unregistered_test_files(wt, base, changed, cfg.get("test_registration", [])))
     problems.extend(criteria_problems(state.read_doc(st["job_id"], "spec.md"),
                                       state.read_doc(st["job_id"], "build.md")))
+    plan = _plan(st["job_id"])
+    reports = {sub["id"]: state.read_doc(st["job_id"], f"build/subtasks/{sub['id']}.md")
+               for sub in plan.get("subtasks", [])}
+    problems.extend(tdd_problems(plan, reports))
     checks = target(cfg) / cfg["checks_command"]
     output = ""
     timeout = cfg.get("checks_timeout_s", 1800)

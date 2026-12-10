@@ -42,6 +42,8 @@ list unless you must touch a shared file, and say so when you do.
 SUBTASK: <id> · STATUS: done | failed
 FILES: <changed files>
 TESTS: <test names added> → <result line>
+RED: <the failing test> → <its failing assertion, one line; from a run that compiled>
+GREEN: <the same test> → <passing result line>
 CRITERIA: AC-n covered by <test>
 NOTES: <migrations, contract changes, trade-offs>
 ```
