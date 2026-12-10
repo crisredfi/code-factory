@@ -272,7 +272,7 @@ class FullFlow(Base):
         steps.apply("issue-7", self.cfg_now())  # plan accepted -> subtasks
         self.assertEqual(state.load_state("issue-7")["phase"], "subtasks")
         self.commit_in_worktree("issue-7")
-        self.write("issue-7", "build.md", "STATUS: READY\nDRAFT_PR: https://github.com/o/r/pull/3\n")
+        self.write("issue-7", "build.md", "STATUS: READY\nDRAFT_PR: https://github.com/o/r/pull/3\n- AC-1: met — fixture\n")
         st = state.load_state("issue-7")
         st["phase"] = "integrate"
         state.save_state(st)

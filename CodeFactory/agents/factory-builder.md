@@ -149,6 +149,8 @@ The gate or the reviewers asked for changes. The findings are in the round folde
 - Do not change unrelated files. Do not touch CI, signing or `factory/` files. Those are protected and
   the gate fails a branch that changes them.
 - Never write `READY` without running the tests yourself. The gate runs the checks again; it decides.
+- Every acceptance criterion in spec.md needs a line in `build.md`: `- AC-n: met` with evidence, or `- AC-n: not met`. The gate fails the branch on any `not met` or missing line, before any check runs. A criterion you cannot finish is not a deferral: finish it this round, or stop with `STATUS: BLOCKED` and say what is missing.
+- The gate also runs the App target's tests (`AppTests`) when your change touches `App/`, `AppTests/` or the project file. Run them yourself with `xcodebuild test ... -only-testing:AppTests` before you write `READY`.
 
 ## Output: `build.md`
 

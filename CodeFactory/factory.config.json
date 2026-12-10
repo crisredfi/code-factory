@@ -21,6 +21,17 @@
   "worktree_dir": "/Users/crisredfi/dev/doomail-worktrees",
   "checks_command": "factory/checks.sh",
   "checks_timeout_s": 1800,
+  "extra_checks": [
+    {
+      "name": "AppTests",
+      "when": ["App/*", "AppTests/*", "DooMail.xcodeproj/*"],
+      "command": ["env", "DOOMAIL_SKIP_KEYCHAIN=1", "DOOMAIL_SKIP_INTEGRATION=1", "xcodebuild", "test",
+                  "-project", "DooMail.xcodeproj", "-scheme", "DooMail", "-destination", "platform=macOS",
+                  "CODE_SIGNING_ALLOWED=NO", "-derivedDataPath", "{worktree}/DerivedData/verify",
+                  "-only-testing:AppTests"]
+    }
+  ],
+  "auto_split": {"enabled": true, "max_criteria": 5, "criteria_per_part": 3},
   "protected_paths": [
     "factory/checks.sh",
     "factory/config.json",
