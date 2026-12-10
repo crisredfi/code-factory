@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fnmatch
+import re
 import subprocess
 from pathlib import Path
 
@@ -125,6 +126,48 @@ def unregistered_test_files(wt: Path, base: str, changed: list[str], rules: list
     return out
 
 
+AC_LINE = re.compile(r"^- \[ \] \**(AC-\d+)\b", re.M)
+VERDICT_LINE = re.compile(r"^-\s*\**(AC-\d+)\**:\s*(not met|met)\b", re.M | re.I)
+
+
+def criteria_problems(spec: str, build: str) -> list[str]:
+    """Every acceptance criterion in the spec needs a `met` verdict in the builder's build.md.
+
+    A criterion that is left out, or marked `not met`, fails the gate here, before any check runs. Issue 602 went
+    to review with criteria its builder had deferred, and review sent it back five times."""
+    out = []
+    verdicts = {m.group(1): m.group(2).lower() for m in VERDICT_LINE.finditer(build)}
+    for ac in AC_LINE.findall(spec):
+        verdict = verdicts.get(ac)
+        if verdict is None:
+            out.append(f"{ac} has no verdict in build.md: write `- {ac}: met` or `- {ac}: not met`")
+        elif verdict == "not met":
+            out.append(f"{ac} is not met in build.md: finish it, or the job cannot pass the gate")
+    return out
+
+
+def extra_checks(changed: list[str], rules: list[dict]) -> list[dict]:
+    """The rules whose `when` globs match a changed file. The base checks script runs for every branch; a rule adds
+    a check that only some changes need (DooMail: the App target's tests, which the base script only compiles)."""
+    return [r for r in rules if any(fnmatch.fnmatch(f, pat) for f in changed for pat in r.get("when", []))]
+
+
+def run_extra_checks(wt: Path, rules: list[dict], timeout: int) -> tuple[list[str], str]:
+    """Run each rule's command in the worktree. `{worktree}` in a command is replaced by the worktree path.
+    Returns (problems, output); a failing or timed-out rule is a problem."""
+    problems, output = [], ""
+    for rule in rules:
+        cmd = [a.replace("{worktree}", str(wt)) for a in rule["command"]]
+        try:
+            res = subprocess.run(cmd, cwd=str(wt), capture_output=True, text=True, timeout=timeout)
+            output += f"\n== {rule['name']} (exit {res.returncode})\n" + res.stdout + res.stderr
+            if res.returncode != 0:
+                problems.append(f"{rule['name']} failed (exit {res.returncode})")
+        except subprocess.TimeoutExpired:
+            problems.append(f"{rule['name']} timed out")
+    return problems, output
+
+
 def run_gate(st: dict, cfg: dict) -> str:
     """Branch hygiene, protected paths, then the base checkout's checks script. Writes round-N/checks.md."""
     base = cfg["github"]["base_branch"]
@@ -160,19 +203,27 @@ def run_gate(st: dict, cfg: dict) -> str:
         problems.append("commits local tool state: " + ", ".join(local_state) + ". The factory removes "
                         "these before the gate. Do not run git rm yourself.")
     problems.extend(unregistered_test_files(wt, base, changed, cfg.get("test_registration", [])))
+    problems.extend(criteria_problems(state.read_doc(st["job_id"], "spec.md"),
+                                      state.read_doc(st["job_id"], "build.md")))
     checks = target(cfg) / cfg["checks_command"]
     output = ""
+    timeout = cfg.get("checks_timeout_s", 1800)
     if not checks.exists():
         problems.append(f"checks script missing: {checks}")
     elif not problems:
         try:
             res = subprocess.run(["bash", str(checks)], cwd=str(wt), capture_output=True, text=True,
-                                 timeout=cfg.get("checks_timeout_s", 1800))
+                                 timeout=timeout)
             output = res.stdout + res.stderr
             if res.returncode != 0:
                 problems.append(f"checks exited {res.returncode}")
         except subprocess.TimeoutExpired:
             problems.append("checks timed out")
+        if not problems:
+            extra_problems, extra_output = run_extra_checks(
+                wt, extra_checks(changed, cfg.get("extra_checks", [])), timeout)
+            problems.extend(extra_problems)
+            output += extra_output
     verdict = "FAIL" if problems else "PASS"
     (rd / "checks.log").write_text(output)
     tail = "\n".join(output.splitlines()[-60:])
