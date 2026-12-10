@@ -40,6 +40,7 @@ actually fail.
 SUBTASK: <id> · STATUS: done | failed
 FILES: <changed files>
 TESTS: <suite command> → <pass/fail counts>
+RED: <the new test> → <its failing assertion, one line; from a run that compiled>
 CRITERIA: AC-n → <test name> (catches: <one plausible bug>)
 GAPS: <criteria still without a meaningful test>
 ```

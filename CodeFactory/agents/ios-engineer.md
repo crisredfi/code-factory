@@ -49,6 +49,8 @@ You implement exactly one subtask from `build/plan.json` (given to you below). S
 SUBTASK: <id> · STATUS: done | failed
 FILES: <changed files>
 TESTS: <test names added> → <result line>
+RED: <the failing test> → <its failing assertion, one line; from a run that compiled>
+GREEN: <the same test> → <passing result line>
 CRITERIA: AC-n covered by <test>
 NOTES: <trade-offs, anything the integrator must know>
 ```

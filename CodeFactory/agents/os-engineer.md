@@ -43,6 +43,8 @@ process supervision, and cross-platform path or permission handling.
 SUBTASK: <id> · STATUS: done | failed
 FILES: <changed files>
 TESTS: <test or verification commands> → <result>
+RED: <the failing test or check> → <its failing assertion, one line; from a run that compiled>
+GREEN: <the same test or check> → <passing result>
 CRITERIA: AC-n covered by <test or check>
 NOTES: <anything risky or manual>
 ```

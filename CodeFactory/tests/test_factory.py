@@ -275,6 +275,8 @@ class FullFlow(Base):
         self.write("issue-7", "build.md", "STATUS: READY\nDRAFT_PR: https://github.com/o/r/pull/3\n- AC-1: met — fixture\n")
         st = state.load_state("issue-7")
         st["phase"] = "integrate"
+        st["done"] = [*st.get("done", []), "BUILD|subtasks|1|sub-s1"]  # the subtask ran and succeeded
+        self.write("issue-7", "build/subtasks/s1.md", "SUBTASK: s1 · STATUS: done\nRED: t -> fails\nGREEN: t -> passed\n")
         state.save_state(st)
         to, note = steps.apply("issue-7", self.cfg_now())
         self.assertEqual(to, "REVIEW", note)
