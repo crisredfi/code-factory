@@ -231,6 +231,18 @@ def tick_running() -> bool:
     return False
 
 
+def auto_prune(cfg: dict, dry: bool, log) -> list[str]:
+    """Archive COMPLETE and REJECTED jobs older than `prune_after` (config, e.g. "2d") so the board shows only recent
+    finished work. Folders move to archive/jobs; nothing is deleted. Returns the lines that were archived."""
+    age = cfg.get("prune_after")
+    if not age or dry:
+        return []
+    archived = [r for r in lifecycle.prune_jobs(age, False) if ": archived" in r]
+    for r in archived:
+        log(f"board: {r}")
+    return archived
+
+
 def run_tick(cfg: dict, dry: bool = False, out=print) -> bool:
     """One tick under a file lock. Returns False (and runs nothing) when another tick holds the lock."""
     lock_path = paths.INDEX.parent / "tick.lock"
@@ -250,6 +262,7 @@ def run_tick(cfg: dict, dry: bool = False, out=print) -> bool:
         try:
             write_scheduler(last_at=util.now(), last_result="running", last_lines=[])
             try:
+                auto_prune(cfg, dry, log)
                 tick(cfg, dry, log)
             except Exception as e:
                 write_scheduler(last_result=f"error: {e}", last_lines=lines[-5:])
