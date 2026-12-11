@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
 
-from . import state, util
+from . import config, state, util
 from .util import FactoryError
 
 
@@ -43,10 +44,24 @@ def warnings_in(output: str) -> list[str]:
     return out
 
 
+# Test-runner summaries that report zero tests executed: XCTest / swift test, unittest, pytest, TAP.
+ZERO_TESTS = re.compile(
+    r"Executed 0 tests|Test run with 0 tests|\bRan 0 tests\b|\bno tests ran\b|\bcollected 0 items\b|^# tests 0$",
+    re.IGNORECASE | re.MULTILINE)
+
+
+def zero_tests_ran(output: str) -> bool:
+    """True when the checks output shows a test runner that executed no tests. A green run like that proves
+    nothing: the suite may be skipped, filtered out, or not registered. Silent skips are the common trap in
+    fresh worktrees (missing fixtures, switches set in the environment)."""
+    return bool(ZERO_TESTS.search(output))
+
+
 def target(cfg: dict) -> Path:
-    if not cfg.get("target_repo"):
+    path = config.target_repo(cfg)
+    if not path:
         raise FactoryError("set target_repo in factory.config.json first")
-    return Path(cfg["target_repo"])
+    return Path(path)
 
 
 def worktree_path(st: dict, cfg: dict) -> Path:
@@ -248,10 +263,13 @@ def run_gate(st: dict, cfg: dict) -> str:
     elif not problems:
         try:
             res = subprocess.run(["bash", str(checks)], cwd=str(wt), capture_output=True, text=True,
-                                 timeout=timeout)
+                                 timeout=timeout,
+                                 env={**os.environ, "FACTORY_BASE": cfg["github"]["base_branch"]})
             output = res.stdout + res.stderr
             if res.returncode != 0:
                 problems.append(f"checks exited {res.returncode}")
+            elif cfg.get("zero_tests_fails", True) and zero_tests_ran(output):
+                problems.append("checks passed but ran zero tests: a green run with no tests proves nothing")
         except subprocess.TimeoutExpired:
             problems.append("checks timed out")
         if not problems:

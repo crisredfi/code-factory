@@ -1,19 +1,18 @@
 # Install CodeFactory
 
-This guide takes a fresh checkout of the factory to a working queue, with one target repository
-building under it. It takes about 20 minutes, most of it setting up the checks script.
+The factory's code lives once, in `CodeFactory/`. Each project that uses it gets its own `factory/` folder,
+made by one command. That folder holds the project's settings and its gate, so nothing project-specific is
+kept in the factory itself.
 
 - [1. Requirements](#1-requirements)
-- [2. Place the factory](#2-place-the-factory)
-- [3. Link agents and the skill into Claude Code](#3-link-agents-and-the-skill-into-claude-code)
-- [4. Pick a target repository](#4-pick-a-target-repository)
-- [5. Install the checks script](#5-install-the-checks-script)
-- [6. Configure the factory](#6-configure-the-factory)
-- [7. Check the install](#7-check-the-install)
-- [8. First run](#8-first-run)
-- [9. Run it on a schedule (optional)](#9-run-it-on-a-schedule-optional)
-- [10. Troubleshooting](#10-troubleshooting)
-- [11. Uninstall](#11-uninstall)
+- [2. Onboard a project](#2-onboard-a-project)
+- [3. What the install generates](#3-what-the-install-generates)
+- [4. Review and commit](#4-review-and-commit)
+- [5. Check the install](#5-check-the-install)
+- [6. First run](#6-first-run)
+- [7. Run it on a schedule (optional)](#7-run-it-on-a-schedule-optional)
+- [8. Troubleshooting](#8-troubleshooting)
+- [9. Uninstall a project](#9-uninstall-a-project)
 
 ## 1. Requirements
 
@@ -23,109 +22,78 @@ building under it. It takes about 20 minutes, most of it setting up the checks s
 | git 2.30 or newer | worktrees, one per job | `git --version` |
 | GitHub CLI (`gh`), logged in | queue, PRs, sub-issues, merges | `gh auth status` |
 | Claude Code CLI (`claude`) | runs the agents in print mode | `claude --version` |
-| The target repo's own toolchain | the checks script runs it (Xcode, Node, Python, …) | see step 5 |
+| The project's own toolchain | the gate runs it (Xcode, Gradle, Node, Python, Go, Cargo) | see the generated `factory/checks.sh` |
 
-The target repository needs an `origin` remote and a base branch (usually `main`).
+The project must be a git repository with an `origin` remote on GitHub.
 
-## 2. Place the factory
+## 2. Onboard a project
 
-The factory lives in `CodeFactory/` at the root of your workspace. Nothing in it needs to be installed
-globally. Run every command below from the workspace root, the folder that contains `CodeFactory/`.
-
-```bash
-cd /path/to/workspace
-python3 CodeFactory/scripts/factory.py --help
-```
-
-You should see the list of commands. If you do not, check the Python version from step 1.
-
-## 3. Link agents and the skill into Claude Code
-
-Claude Code finds agents and skills in `.claude/` at the workspace root. Link them there, so the
-factory's files stay in one place:
+From the factory's folder, point the installer at the project:
 
 ```bash
-mkdir -p .claude/skills .claude/agents
-ln -sfn ../../CodeFactory/skills/code-factory .claude/skills/code-factory
-for f in CodeFactory/agents/*.md; do ln -sf ../../"$f" .claude/agents/"$(basename "$f")"; done
+CodeFactory/install.sh /path/to/project            # detect the stack and generate factory/
+CodeFactory/install.sh /path/to/project --dry-run  # first look: show what would be written
 ```
 
-Check: `ls -la .claude/agents` shows a link for each agent, and `.claude/skills/code-factory` points at
-the skill. Start a new Claude Code session in the workspace and the `code-factory` skill should be listed.
+The installer detects the stack from the project's files and generates only the checks for that stack:
 
-## 4. Pick a target repository
-
-The target is the repository the factory builds in. It is separate from `CodeFactory/`. Use an existing
-checkout you can fetch and push from. The factory will create one worktree per job, under
-`<target>/.worktrees/`, so keep that folder out of your normal work:
-
-```bash
-echo ".worktrees/" >> /path/to/target/.git/info/exclude
-```
-
-Write down the absolute path. You will need it in step 6.
-
-## 5. Install the checks script
-
-The gate runs `factory/checks.sh` in the target repository before any reviewer sees a branch. It is the
-only thing that decides whether a build passes, so make it strict and fast.
-
-Pick the template that matches the target, copy it into the target, and fill it in:
-
-| Target | Template | Then |
+| Found in the project | Stack | Gate runs |
 |---|---|---|
-| Xcode project (iOS, macOS) | `CodeFactory/templates/checks/ios.sh` | set `FACTORY_SCHEME`, and `FACTORY_WORKSPACE` if you have one |
-| Node / TypeScript | `CodeFactory/templates/checks/node.sh` | make the script names match `package.json` |
-| Python | `CodeFactory/templates/checks/python.sh` | make sure `ruff`, `mypy` and `pytest` are installed |
-| Anything else | `CodeFactory/templates/checks/generic.sh` | replace the placeholder with the repo's real commands |
+| `*.xcodeproj` with iPhone SDK | `ios` | `xcodebuild test` on a simulator, SwiftLint |
+| `*.xcodeproj` for macOS only | `macos` | `xcodebuild test` on this Mac |
+| `Package.swift` | `swift` | `swift build`, `swift test` |
+| `gradlew` and `settings.gradle(.kts)` | `android` | `./gradlew testDebugUnitTest lintDebug` |
+| `package.json` | `node` | `lint`, `typecheck`, `test`, `build`, those the package defines |
+| `pyproject.toml`, `requirements.txt`, … | `python` | ruff, mypy, pytest, those installed |
+| `go.mod` | `go` | `go vet`, `go test` |
+| `Cargo.toml` | `rust` | `cargo test` |
+| none of these | `generic` | a placeholder that fails until you write the checks |
 
-```bash
-TARGET=/path/to/target
-mkdir -p "$TARGET/factory"
-cp CodeFactory/templates/checks/ios.sh "$TARGET/factory/checks.sh"   # or node.sh, python.sh, generic.sh
-chmod +x "$TARGET/factory/checks.sh"
+Use `--stack <name>` to override the detection. Use `--force` to regenerate files that already exist; without
+it, an existing `factory/` file is kept.
+
+The installer also sets the base branch. It prefers `develop` when the project has one, then the remote's
+default, then `main` or `master`. Check it in the generated config.
+
+## 3. What the install generates
+
+In the project:
+
+```
+factory/
+  factory.config.json   the project's settings (commit it)
+  checks.sh             the gate for this stack (commit it)
+  bin/factory           runs this project's controller from anywhere (commit it)
+  README.md             what the folder is (commit it)
+  .gitignore            keeps .state/ out of git
+  .state/               queue, jobs, board, locks; written on this machine only
+.gitignore              gains .worktrees/ (one checkout per job)
+.claude/skills/code-factory   link to the factory's skill
+.claude/agents/*.md           links to the factory's agents
 ```
 
-Then commit it to the target's base branch. The factory treats `factory/checks.sh` and
-`factory/config.json` in the target as protected: a branch that changes them fails the gate. Commit
-the script on the base branch yourself, not through the factory.
+The `.claude` links are absolute, so they are for this machine. Do not commit them.
 
-The script must follow these rules:
-- exit 0 only when the branch is fit for review;
-- be non-interactive and deterministic: no watch modes, no prompts;
-- never write files: no `--fix`, no formatters in write mode;
-- run in under about 20 minutes (the factory's default timeout is 30).
+The gate treats `factory/checks.sh`, `factory/factory.config.json` and `factory/bin/factory` as protected: a
+build that changes them fails. Those files change only through a commit you make yourself.
 
-`doctor` (step 7) refuses a script that still contains the word `PLACEHOLDER`.
+## 4. Review and commit
 
-## 6. Configure the factory
+1. Read `factory/factory.config.json`. Check `github.repo`, `github.base_branch`, and `runner.extra_args`
+   (the commands the agents may run).
+2. Read `factory/checks.sh`. For an iOS project, check the scheme and the simulator name. Run it once by hand
+   from the project root: `factory/checks.sh`. It must pass on the base branch before the factory uses it.
+3. Commit `factory/` and the `.gitignore` change to the base branch yourself.
+4. Create the GitHub labels (the installer prints the command; `--github-labels` runs it for you):
 
-Edit `CodeFactory/factory.config.json`. These are the settings to change first:
+   ```bash
+   gh label create factory --repo owner/name --color 0E8A16 --force
+   ```
 
-| Key | What to set |
-|---|---|
-| `target_repo` | absolute path of the target from step 4 |
-| `github.repo` | `owner/name` of the target on GitHub (leave empty to use the target's `origin`) |
-| `github.base_branch` | the branch PRs go to, usually `main` |
-| `max_parallel_jobs` | how many jobs run at once (default 2) |
-| `reviewers.defaults` | the reviewers every job runs (default architecture, code, security) |
-| `auto_merge.enabled` | leave `false` until you trust the reviewers |
-| `github.comments` | `true` posts progress comments on issues and PRs, as described in `docs/COMMENTS.md`. Set `false` to stay silent |
-
-You can change the editable settings from the command line too:
+## 5. Check the install
 
 ```bash
-python3 CodeFactory/scripts/factory.py config get
-python3 CodeFactory/scripts/factory.py config set max_parallel_jobs 3
-python3 CodeFactory/scripts/factory.py config set reviewers.defaults code,security
-```
-
-Settings that are not in that list (paths, the runner, the agent catalog) are edited in the file.
-
-## 7. Check the install
-
-```bash
-python3 CodeFactory/scripts/factory.py doctor
+factory/bin/factory doctor
 ```
 
 Every line should say `ok`. Common failures:
@@ -134,32 +102,41 @@ Every line should say `ok`. Common failures:
 |---|---|
 | `FAIL gh on PATH` | install `gh` and run `gh auth login` |
 | `FAIL runner on PATH` | install the Claude Code CLI, or change `runner.command` |
-| `FAIL target_repo set` | step 6 |
-| `FAIL checks script present` | step 5 |
-| `FAIL checks script is not the placeholder` | finish the checks script |
+| `FAIL checks script is executable` | `chmod +x factory/checks.sh` |
+| `FAIL checks script is not the placeholder` | write the checks for a generic project (`generic` stack) |
 
-Run the factory's own tests too. They do not need GitHub or Claude, and they create a temporary
-repository to exercise the gate:
+The factory's own tests need neither GitHub nor Claude:
 
 ```bash
 python3 -m unittest discover -s CodeFactory/tests -v
 ```
 
-## 8. First run
+Settings can be changed from the command line too:
+
+```bash
+factory/bin/factory config get
+factory/bin/factory config set max_parallel_jobs 3
+factory/bin/factory config set reviewers.defaults code,security
+```
+
+Settings that are not in that list are edited in `factory/factory.config.json`.
+
+## 6. First run
+
 
 1. Label one small issue in the target repo with `factory`. Use a real but low-risk task.
 2. Pull it into the queue:
    ```bash
-   python3 CodeFactory/scripts/factory.py sync
+   factory/bin/factory sync
    ```
 3. Open the dashboard in a second terminal and leave it running:
    ```bash
-   python3 CodeFactory/scripts/factory.py serve --port 8765
+   factory/bin/factory serve --port 8765
    ```
    Then open http://127.0.0.1:8765/.
 4. Start the first tick from the dashboard's **Tick** button, or from the terminal:
    ```bash
-   python3 CodeFactory/scripts/factory.py tick
+   factory/bin/factory tick
    ```
    A tick starts queued jobs, then runs the active stage of each job. Run it again to move a job on.
    A job that needs you says so on its card.
@@ -167,9 +144,10 @@ python3 -m unittest discover -s CodeFactory/tests -v
 Until you trust the reviewers, keep `auto_merge.enabled` false. Merge the first few PRs by hand, and
 read their reviews first.
 
-## 9. Run it on a schedule (optional)
+## 7. Run it on a schedule (optional)
 
-To tick every 15 minutes on macOS, create a launchd agent. Replace the two paths:
+To tick every 15 minutes on macOS, create a launchd agent for one project. Run `factory/bin/factory` from the
+project, or set `CODEFACTORY_PROJECT` so the controller knows which project it serves. Replace the two paths:
 
 ```xml
 <!-- ~/Library/LaunchAgents/com.codefactory.tick.plist -->
@@ -181,10 +159,12 @@ To tick every 15 minutes on macOS, create a launchd agent. Replace the two paths
   <key>ProgramArguments</key>
   <array>
     <string>/usr/bin/python3</string>
-    <string>/path/to/workspace/CodeFactory/scripts/factory.py</string>
+    <string>/path/to/code-factory/CodeFactory/scripts/factory.py</string>
     <string>tick</string>
   </array>
-  <key>WorkingDirectory</key><string>/path/to/workspace</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>CODEFACTORY_PROJECT</key><string>/path/to/project</string></dict>
+  <key>WorkingDirectory</key><string>/path/to/project</string>
   <key>StartInterval</key><integer>900</integer>
   <key>StandardOutPath</key><string>/tmp/codefactory-tick.log</string>
   <key>StandardErrorPath</key><string>/tmp/codefactory-tick.log</string>
@@ -200,25 +180,27 @@ launchctl load ~/Library/LaunchAgents/com.codefactory.tick.plist
 
 Unload it with `launchctl unload` on the same file. Keep the dashboard as a separate process, started by hand.
 
-## 10. Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Where to look |
 |---|---|
-| A job is stuck in BUILD | `factory.py show <job>`, then `jobs/<job>/logs/` for the agent output |
-| The gate fails on every round | `jobs/<job>/round-N/checks.md` lists the reason and the tail of the output |
-| `already being stepped by another process` | another tick or step is running on that job. Wait, or check for a stale `jobs/<job>/.lock` |
+| A job is stuck in BUILD | `factory/bin/factory show <job>`, then `factory/.state/jobs/<job>/logs/` for the agent output |
+| The gate fails on every round | `factory/.state/jobs/<job>/round-N/checks.md` lists the reason and the tail of the output |
+| `already being stepped by another process` | another tick or step is running on that job. Wait, or check for a stale `factory/.state/jobs/<job>/.lock` |
 | A PR was not created | the builder's log, and `gh auth status` |
 | The dashboard shows `offline` | the `serve` process stopped, or the port is in use. Try another `--port` |
 
-## 11. Uninstall
+## 9. Uninstall a project
 
-Remove the links, then the folder. Remove the worktrees and branches the factory created in the target
-first, so the target stays clean:
+Remove the project's factory, then its links. Run these from the project root, and keep the factory's own
+folder (`CodeFactory/`), which other projects may use:
 
 ```bash
-git -C /path/to/target worktree list
-git -C /path/to/target worktree remove --force /path/to/target/.worktrees/<job>
+git worktree list                                   # the job checkouts the factory made
+git worktree remove --force .worktrees/<job>        # for each one listed
+rm -rf factory .worktrees                           # generated folder and job state
 rm -f .claude/skills/code-factory
-rm -f .claude/agents/{intake,spec-writer,builder,reviewer-*,ios-engineer,backend-engineer,os-engineer,test-engineer}.md
-rm -rf CodeFactory
+find .claude/agents -type l -lname '*CodeFactory*' -delete
 ```
+
+Then remove the `.worktrees/` line from the project's `.gitignore` if you no longer want it, and commit.

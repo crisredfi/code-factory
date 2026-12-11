@@ -5,7 +5,7 @@ import argparse
 import json
 import sys
 
-from . import api, config, github, lifecycle, models, queue, report, state, steps, agents, reviewers
+from . import api, config, github, knowledge, lifecycle, models, queue, report, state, steps, agents, reviewers
 from .util import FactoryError, names_in
 
 
@@ -47,6 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("models", "list the Claude models and the local models (LM Studio) a run can use")
     add("profile", "show, set or clear which model each stage runs on for this run", ("action", {"choices": ["show", "set", "clear"]}),
         ("pairs", {"nargs": "*", "metavar": "stage=model"}))
+    add("knowledge", "pull the platform knowledge repo the agents read (clone once, then fast-forward)",
+        ("action", {"choices": ["pull", "status"]}))
     add("serve", "dashboard and JSON API on 127.0.0.1", ("--port", {"type": int, "default": 8765}))
     add("doctor", "check config, agents, gh, runner and the checks script")
     return p
@@ -150,6 +152,12 @@ def run(args, cfg: dict) -> None:
         else:
             models.clear_profile()
             print("profile cleared: every stage uses the models in the config")
+    elif c == "knowledge":
+        if args.action == "pull":
+            print(knowledge.pull(cfg))
+        else:
+            ref = knowledge.reference_dir(cfg)
+            print(f"knowledge reference: {ref}" if ref else "knowledge: not pulled yet (or not enabled)")
     elif c == "serve":
         api.serve(args.port)
     elif c == "doctor":

@@ -23,6 +23,9 @@ You review the job's diff for correctness and quality. You do not fix code. You 
 4. **Platform idioms.** iOS: no logic in `body`, correct isolation, no force unwraps in new code,
    accessibility on custom controls, localized strings. Backend: validation at the boundary,
    no secrets, consistent error shape.
+   iOS, when a platform reference is given: every API newer than the project's minimum iOS must sit
+   behind `#available`, and the deployment target must not have been raised to reach it. Any
+   `[must]` you raise against the project's own rules (CLAUDE.md / AGENTS.md) overrides the platform norms.
 5. **Readability.** Names, dead code, duplicated logic, comments that explain *why*.
 6. **Deferred debt.** Is anything listed as deferred actually needed for an acceptance criterion?
 

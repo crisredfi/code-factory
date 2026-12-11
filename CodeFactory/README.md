@@ -15,23 +15,21 @@ sub-issues, and an editable dashboard runs the factory.
 ## Layout
 
 ```
-CodeFactory/
-  INSTALL.md               install guide: requirements, links, checks, first run
-  factory.config.json      parallelism, rounds, reviewers, agent catalog, runner, auto-merge
-  scripts/factory.py       entry point (thin); the logic is in the cf/ package
+CodeFactory/               the generic factory: code, agents, templates, skill. Shared by every project.
+  INSTALL.md               install guide: onboard a project, checks, first run
+  install.sh               onboards a project: detects its stack, generates its factory/ folder
+  templates/project-config.json   the defaults each project's factory/factory.config.json starts from
+  scripts/install.py       the installer (logic in cf/install.py)
+  scripts/factory.py       the controller's entry point (thin); the logic is in the cf/ package
   scripts/cf/              one job per module: paths, model, util, config, state, reviewers,
-                           gate, decide, agents, github, lifecycle, steps, queue, report, api, cli
+                           gate, decide, agents, github, lifecycle, steps, queue, report, api, cli, install
   docs/COMMENTS.md         what the factory posts on GitHub, where, and in what format
   docs/MODELS.md           models per run, local models (LM Studio), self-healing
-  templates/checks/        checks.sh templates: generic, ios, node, python
+  templates/checks/        checks.sh templates per stack: ios, macos, swift, android, node, python, go, rust, generic
   dashboard/index.html     the editable dashboard, served by `factory.py serve`
   agents/                  one markdown file per agent (intake, spec-writer, builder,
                            reviewer-*, ios/backend/os/test engineers)
   skills/code-factory/     the skill that drives the factory from Claude Code
-  queue/queue.json         index of all jobs (generated)
-  jobs/<job-id>/           per-job memory: state.json, issue.md, intake.md, spec.md, build.md,
-                           build/plan.json, build/split.json, build/subtasks/, round-N/, logs/
-  BOARD.md                 text board (generated)
   examples/                worked job folders and example comments; tests check them against the code
   tests/test_factory.py    unit, git-gate and API tests
   tests/test_models.py     run profiles, LM Studio loading, retries (fake lms and claude)
@@ -39,39 +37,36 @@ CodeFactory/
   tests/test_examples.py   runs the real parsers over examples/
 ```
 
-## Setup (once)
+## Setup (once per project)
 
-The full procedure is in [INSTALL.md](INSTALL.md). The short version:
-
-
-Make the agents and the skill visible to Claude Code from the repository root (already done in this
-workspace):
+The factory is generic. Each project keeps its own settings and gate, so onboarding a project is one command:
 
 ```bash
-mkdir -p .claude/skills .claude/agents
-ln -s ../../CodeFactory/skills/code-factory .claude/skills/code-factory
-for f in CodeFactory/agents/*.md; do ln -sf ../../"$f" .claude/agents/"$(basename "$f")"; done
+CodeFactory/install.sh /path/to/project
 ```
 
-Then set the target in `factory.config.json`:
-- `target_repo`: absolute path of the repository the factory builds in. It must contain `factory/checks.sh`
-  (the gate script) and an `origin` remote for `base_branch`.
-- `github.repo`: `owner/name`, or empty to use the target's remote.
-- `runner.extra_args`: review `--permission-mode acceptEdits` before a real run.
-
-Check it:
+It detects the stack (iOS, macOS, Swift package, Android, Node, Python, Go, Rust), generates the project's
+`factory/` folder (`factory.config.json`, `checks.sh` for that stack only, a `bin/factory` wrapper) and links
+the agents and the skill into the project's `.claude/`. Review the generated files, commit `factory/`, then:
 
 ```bash
-python3 CodeFactory/scripts/factory.py doctor
+/path/to/project/factory/bin/factory doctor
 ```
+
+The full procedure is in [INSTALL.md](INSTALL.md).
 
 ## Daily use
 
+From the project (or from any folder under it), run the project's own controller:
+
 ```bash
-python3 CodeFactory/scripts/factory.py serve --port 8765   # open http://127.0.0.1:8765
-python3 CodeFactory/scripts/factory.py sync
-python3 CodeFactory/scripts/factory.py tick                # start jobs, step active jobs
+factory/bin/factory serve --port 8765   # open http://127.0.0.1:8765
+factory/bin/factory sync
+factory/bin/factory tick                # start jobs, step active jobs
 ```
+
+Each project's queue, jobs and board are in its `factory/.state/` folder, which is not committed. A factory
+run without a project folder uses the legacy layout in `CodeFactory/` itself.
 
 Everything the dashboard can do is also a command. In the dashboard you can:
 - reorder the queue with ▲ ▼ and change a job's priority;

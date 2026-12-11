@@ -1,0 +1,213 @@
+{
+  "max_parallel_jobs": 1,
+  "max_parallel_subtasks": 3,
+  "max_rounds": 5,
+  "max_stuck_rounds": 5,
+  "prune_after": "2d",
+  "checks_timeout_s": 1800,
+  "models": {
+    "claude": [
+      "claude-fable-5-2",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5"
+    ],
+    "local": {
+      "command": "lms",
+      "provider": "external",
+      "base_url": "http://127.0.0.1:8000",
+      "auth_token_env": "OMLX_API_KEY",
+      "auth_token": "lmstudio",
+      "unload_others": true,
+      "context_length": 200000,
+      "auto_compact_window": 140000
+    }
+  },
+  "self_heal": {
+    "enabled": true,
+    "poll_s": 15,
+    "confirm_s": 60,
+    "stuck_after_s": 900,
+    "local_stuck_after_s": 900,
+    "max_run_s": 10800,
+    "max_retries": 2,
+    "fallback_model": "",
+    "max_step_errors": 3,
+    "launch_grace_s": 300,
+    "launch_min_cpu_s": 0.3
+  },
+  "stages": {
+    "intake": {
+      "agent": "intake",
+      "model": "claude-sonnet-5-5"
+    },
+    "spec": {
+      "agent": "spec-writer",
+      "model": "claude-opus-5-5"
+    },
+    "build": {
+      "agent": "factory-builder",
+      "model": "claude-sonnet-5-5"
+    }
+  },
+  "reviewers": {
+    "defaults": [
+      "architecture",
+      "code",
+      "security"
+    ],
+    "always": [
+      "code"
+    ],
+    "optional_review_labels": {
+      "ui": "factory:ui-review",
+      "ux": "factory:ux-review"
+    },
+    "catalog": {
+      "architecture": {
+        "agent": "reviewer-architecture",
+        "model": "claude-sonnet-5-5",
+        "description": "Module boundaries, conventions, reversibility"
+      },
+      "code": {
+        "agent": "reviewer-code",
+        "model": "claude-sonnet-5-5",
+        "description": "Correctness, tests quality, readability, platform idioms"
+      },
+      "security": {
+        "agent": "reviewer-security",
+        "model": "claude-opus-5-5",
+        "description": "AuthN/AuthZ, input handling, secrets, data protection"
+      },
+      "ui": {
+        "agent": "reviewer-ui",
+        "model": "claude-sonnet-5-5",
+        "description": "Visual fidelity, layout, states, accessibility (on request)"
+      },
+      "ux": {
+        "agent": "reviewer-ux",
+        "model": "claude-sonnet-5-5",
+        "description": "Flows, copy, friction, feedback (on request)"
+      }
+    }
+  },
+  "agents": {
+    "catalog": {
+      "ios-engineer": {
+        "model": "claude-sonnet-5-5",
+        "description": "Swift / SwiftUI code under the project's platform norms",
+        "use_when": "the work is Swift or SwiftUI code in an app target: views, view models, app state, UI strings"
+      },
+      "backend-engineer": {
+        "model": "claude-sonnet-5-5",
+        "description": "APIs, services, jobs, data access",
+        "use_when": "the work is server-side: HTTP routes, handlers, services, jobs, queues, database access, migrations, API contracts"
+      },
+      "os-engineer": {
+        "model": "claude-sonnet-5-5",
+        "description": "Scripts, CI, tooling, daemons, file-system and process code",
+        "use_when": "the work is tooling or platform plumbing: shell scripts, Makefiles, CI workflows, build phases, launch agents, file watchers, process supervision, paths and permissions"
+      },
+      "test-engineer": {
+        "model": "claude-sonnet-5-5",
+        "description": "Test scaffolding, fixtures, coverage of acceptance criteria",
+        "use_when": "the work is tests across layers: fixtures, test doubles, coverage of acceptance criteria, or a criterion that only needs a test to exist"
+      }
+    }
+  },
+  "auto_merge": {
+    "enabled": true,
+    "max_risk": "HIGH"
+  },
+  "fail_fast": {
+    "enabled": true
+  },
+  "scheduler": {
+    "enabled": false,
+    "interval_s": 60
+  },
+  "intake": {
+    "high_risk_needs_human": false
+  },
+  "auto_split": {
+    "enabled": true,
+    "max_criteria": 5,
+    "criteria_per_part": 3
+  },
+  "stack": "generic",
+  "github": {
+    "repo": "",
+    "queue_label": "factory",
+    "priority_labels": {
+      "P0": "priority:P0",
+      "P1": "priority:P1",
+      "P2": "priority:P2",
+      "P3": "priority:P3"
+    },
+    "base_branch": "main",
+    "merge_method": "squash",
+    "comments": true,
+    "trusted_commenters": []
+  },
+  "worktree_dir": ".worktrees",
+  "checks_command": "factory/checks.sh",
+  "extra_checks": [],
+  "protected_paths": [
+    "factory/checks.sh",
+    "factory/factory.config.json",
+    "factory/bin/factory"
+  ],
+  "local_state_paths": [
+    ".claude/",
+    ".DS_Store"
+  ],
+  "test_registration": [],
+  "runner": {
+    "command": "claude",
+    "extra_args": [
+      "--permission-mode",
+      "acceptEdits",
+      "--allowedTools",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(git checkout:*)",
+      "Bash(git log:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git show:*)",
+      "Bash(git branch:*)",
+      "Bash(git rev-list:*)",
+      "Bash(git ls-files:*)",
+      "Bash(gh:*)",
+      "Bash(ls:*)",
+      "Bash(cat:*)",
+      "Bash(grep:*)",
+      "Bash(find:*)",
+      "Bash(wc:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(sed -n:*)",
+      "Bash(awk:*)",
+      "Bash(echo:*)",
+      "Bash(mkdir:*)",
+      "Bash(cd:*)",
+      "Bash(pgrep:*)",
+      "Bash(make:*)",
+      "--disallowedTools",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean:*)"
+    ],
+    "env": {}
+  },
+  "knowledge": {
+    "enabled": false,
+    "repo": "",
+    "branch": "main",
+    "subpath": ""
+  }
+}

@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
-from . import models, state
+from . import config, models, state
 from .model import ACTIVE, COLUMNS
 from .util import waves
 
@@ -98,11 +99,13 @@ def doctor(cfg: dict) -> str:
             check("lms on PATH (run profile uses local models)", shutil.which(cfg["models"]["local"]["command"]) is not None)
         check("local model server answers", lm.healthy(), lm.base)
     check("runner on PATH", shutil.which(cfg["runner"]["command"]) is not None, cfg["runner"]["command"])
-    check("target_repo set", bool(cfg.get("target_repo")), cfg.get("target_repo") or "empty")
-    if cfg.get("target_repo"):
-        checks = Path(cfg["target_repo"]) / cfg["checks_command"]
+    target = config.target_repo(cfg)
+    check("target repository set", bool(target), target or "empty")
+    if target:
+        checks = Path(target) / cfg["checks_command"]
         check("checks script present", checks.exists(), str(checks))
+        check("checks script is executable", checks.exists() and os.access(checks, os.X_OK), str(checks))
         check("checks script is not the placeholder", checks.exists() and "PLACEHOLDER" not in checks.read_text(),
-              "copy a template from CodeFactory/templates/checks/ and fill it in")
+              "run install.py on this project to generate it from templates/checks/")
     out.append("\nall checks passed" if ok else "\nsome checks failed")
     return "\n".join(out)

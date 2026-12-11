@@ -64,7 +64,10 @@ and `review-<name>.md`. Earlier rounds are kept as they were.
 For the current round, in the job's worktree:
 1. the worktree is clean and has commits ahead of `origin/<base>`;
 2. no changed file is under `protected_paths`;
-3. `<target repo>/<checks_command>` (the base checkout's copy, not the branch's) exits 0 when run in the worktree.
+3. `<target repo>/<checks_command>` (the base checkout's copy, not the branch's) exits 0 when run in the worktree;
+4. and its output does not report a test runner that executed zero tests (`Executed 0 tests`, `Ran 0 tests`,
+   `no tests ran`, `collected 0 items`, TAP `# tests 0`). A green run with no tests is a false pass. Set
+   `zero_tests_fails` to `false` in the config only for a target that has no tests at all.
 
 Result in `round-N/checks.md`: `GATE: PASS | FAIL` with the commit it was run on.
 
