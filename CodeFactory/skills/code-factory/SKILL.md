@@ -9,7 +9,7 @@ You are the operator of the CodeFactory. You run its controller, read its files,
 did, and carry out the human's decisions through its commands. You do not write code, specs, reviews
 or decisions yourself. Each stage's agent writes its own file, and the controller checks it.
 
-Repository root is the working directory. The controller is `CodeFactory/scripts/factory.py`.
+The working directory is the project (any folder under it works). Its controller is `factory/bin/factory`, generated in the project by `CodeFactory/install.sh`; that wrapper finds the project's own config and state. With no project folder, the legacy controller is `python3 CodeFactory/scripts/factory.py`, run from the factory repo.
 Everything below is a command you can run; nothing here needs a GUI.
 
 ## How this differs from a session-driven factory
@@ -117,51 +117,51 @@ touched, and the base checkout's `factory/checks.sh` exits 0 in the job's worktr
 
 ## Commands
 
-Run these from the repository root.
+Run these from the project root, as `factory/bin/factory <command>`.
 
 ```bash
 # health and queue
-python3 CodeFactory/scripts/factory.py doctor
-python3 CodeFactory/scripts/factory.py sync                 # pull labelled issues; resume answered questions
-python3 CodeFactory/scripts/factory.py status               # the board, as text
-python3 CodeFactory/scripts/factory.py show issue-<n>       # one job: state, history, what it needs next
-python3 CodeFactory/scripts/factory.py tick --dry-run       # what a tick would do; changes nothing
-python3 CodeFactory/scripts/factory.py tick                 # start queued jobs, step every active job
+factory/bin/factory doctor
+factory/bin/factory sync                 # pull labelled issues; resume answered questions
+factory/bin/factory status               # the board, as text
+factory/bin/factory show issue-<n>       # one job: state, history, what it needs next
+factory/bin/factory tick --dry-run       # what a tick would do; changes nothing
+factory/bin/factory tick                 # start queued jobs, step every active job
 
 # one job
-python3 CodeFactory/scripts/factory.py step issue-<n> --dry-run   # show the agents a step would run
-python3 CodeFactory/scripts/factory.py step issue-<n>             # run its agents, then apply the gate
-python3 CodeFactory/scripts/factory.py plan issue-<n>             # subtask waves from build/plan.json
-python3 CodeFactory/scripts/factory.py advance issue-<n>          # apply the gate only (after a manual fix)
+factory/bin/factory step issue-<n> --dry-run   # show the agents a step would run
+factory/bin/factory step issue-<n>             # run its agents, then apply the gate
+factory/bin/factory plan issue-<n>             # subtask waves from build/plan.json
+factory/bin/factory advance issue-<n>          # apply the gate only (after a manual fix)
 
 # human decisions
-python3 CodeFactory/scripts/factory.py feedback issue-<n> < feedback.txt     # NEEDS_HUMAN -> BUILD, new budget
-python3 CodeFactory/scripts/factory.py reject issue-<n> < reason.txt        # parked job -> REJECTED, closes PR
-python3 CodeFactory/scripts/factory.py split issue-<n> approve --dry-run    # preview sub-issues
-python3 CodeFactory/scripts/factory.py split issue-<n> approve              # create them (after the human says yes)
-python3 CodeFactory/scripts/factory.py split issue-<n> cancel
-python3 CodeFactory/scripts/factory.py merge issue-<n> --dry-run            # preview the merge command
-python3 CodeFactory/scripts/factory.py merge issue-<n>                      # squash-merge (after the human says yes)
-python3 CodeFactory/scripts/factory.py reviewers issue-<n> code security ui # this job's reviewers
-python3 CodeFactory/scripts/factory.py reviewers issue-<n> --reset          # back to defaults + intake
-python3 CodeFactory/scripts/factory.py prioritize issue-<n> P0              # P0..P3
-python3 CodeFactory/scripts/factory.py move issue-<n> up|down               # queue order
-python3 CodeFactory/scripts/factory.py set issue-<n> <STATE> --note "…"     # validated move; --force only when asked
+factory/bin/factory feedback issue-<n> < feedback.txt     # NEEDS_HUMAN -> BUILD, new budget
+factory/bin/factory reject issue-<n> < reason.txt        # parked job -> REJECTED, closes PR
+factory/bin/factory split issue-<n> approve --dry-run    # preview sub-issues
+factory/bin/factory split issue-<n> approve              # create them (after the human says yes)
+factory/bin/factory split issue-<n> cancel
+factory/bin/factory merge issue-<n> --dry-run            # preview the merge command
+factory/bin/factory merge issue-<n>                      # squash-merge (after the human says yes)
+factory/bin/factory reviewers issue-<n> code security ui # this job's reviewers
+factory/bin/factory reviewers issue-<n> --reset          # back to defaults + intake
+factory/bin/factory prioritize issue-<n> P0              # P0..P3
+factory/bin/factory move issue-<n> up|down               # queue order
+factory/bin/factory set issue-<n> <STATE> --note "…"     # validated move; --force only when asked
 
 # models for a run
-python3 CodeFactory/scripts/factory.py models                              # Claude models and local models in LM Studio
-python3 CodeFactory/scripts/factory.py profile show                        # each stage and the model it runs on now
-python3 CodeFactory/scripts/factory.py profile set build=local:<key> review=claude-opus-5-5
-python3 CodeFactory/scripts/factory.py profile clear                       # back to the config's models
+factory/bin/factory models                              # Claude models and local models in LM Studio
+factory/bin/factory profile show                        # each stage and the model it runs on now
+factory/bin/factory profile set build=local:<key> review=claude-opus-5-5
+factory/bin/factory profile clear                       # back to the config's models
 
 # settings
-python3 CodeFactory/scripts/factory.py config get
-python3 CodeFactory/scripts/factory.py config set max_parallel_jobs 3
-python3 CodeFactory/scripts/factory.py config set reviewers.defaults architecture,code,security
-python3 CodeFactory/scripts/factory.py config set auto_merge.enabled false
+factory/bin/factory config get
+factory/bin/factory config set max_parallel_jobs 3
+factory/bin/factory config set reviewers.defaults architecture,code,security
+factory/bin/factory config set auto_merge.enabled false
 
 # dashboard (keep it running in its own terminal)
-python3 CodeFactory/scripts/factory.py serve --port 8765
+factory/bin/factory serve --port 8765
 ```
 
 `feedback` and `reject` read their text from stdin. Pipe it from a file or a heredoc, and keep the human's
@@ -214,7 +214,7 @@ feedback or a new feature.
 **Feedback on a NEEDS_HUMAN job:** pass their words exactly, on stdin:
 
 ```bash
-python3 CodeFactory/scripts/factory.py feedback issue-<n> <<'EOF'
+factory/bin/factory feedback issue-<n> <<'EOF'
 <their feedback, verbatim>
 EOF
 ```
@@ -224,7 +224,7 @@ It starts a new round with a fresh budget. Then `tick` continues the job.
 **Reject a parked job** (NEEDS_HUMAN, NEEDS_INFO, SPLIT_REVIEW, MERGE_PENDING): confirm the reason with the human first. Then:
 
 ```bash
-python3 CodeFactory/scripts/factory.py reject issue-<n> <<'EOF'
+factory/bin/factory reject issue-<n> <<'EOF'
 <their reason, verbatim>
 EOF
 ```
@@ -291,7 +291,7 @@ Read the first lines of a file first. The stage writes its decision there, and t
 - Never edit `state.json`, `queue/queue.json` or `BOARD.md` by hand. Never add `--force` to `set` unless the human asks.
 - Never create issues or comments without the human's yes. Never merge without it either.
 - Never push to the base branch. Builder branches are `factory/issue-<n>`.
-- Never change `factory/checks.sh` or `factory/config.json` in the target repository from the factory. They are protected, and the gate fails any branch that touches them.
+- Never change `factory/checks.sh`, `factory/factory.config.json` or `factory/bin/factory` in the project from the factory. They are protected, and the gate fails any branch that touches them.
 - Never put secrets, tokens or personal data in a command, a comment, or a file. If the human pastes one, say it should be rotated, and do not repeat it.
 - Never run agents yourself, in parallel or not. If the controller cannot run them, report why.
 - Never edit `queue/run-profile.json` or `queue/lmstudio.lock` by hand. Use `profile set` and `profile clear`.
@@ -309,7 +309,7 @@ Read the first lines of a file first. The stage writes its decision there, and t
 | `build/plan.json is missing` / `unknown specialist` | the builder's plan is absent or uses a name not in the catalog | re-run `step` for the plan phase |
 | `missing round-N/review-<name>.md` | a reviewer did not finish | re-run `step`; the reviewers rerun in parallel |
 | `already being stepped by another process` | a step is running on this job | wait; if no process is running, ask the human before removing the `.lock` |
-| `set target_repo in factory.config.json first` | no target repository is configured | `config` cannot set it; edit the file, after the human confirms the path |
+| `set target_repo in factory.config.json first` | legacy mode with no target repository configured | the project has no `factory/` folder: run `CodeFactory/install.sh <project>` on it |
 | `checks script missing` or `checks exited N` in `checks.md` | the gate failed | read the tail in `checks.md`; the job goes back to BUILD while rounds remain |
 | `comments.log` entries | a GitHub comment failed to post | say so; the move still happened. Check `gh auth status` |
 | `gh … failed` | the GitHub CLI failed | show the message; check `gh auth status` and the repo name in config |

@@ -16,7 +16,7 @@ class SkillMatchesController(unittest.TestCase):
     def test_every_command_the_skill_runs_is_a_real_subcommand(self):
         parser = cli.build_parser()
         subcommands = set(parser._subparsers._group_actions[0].choices)  # argparse's registry of subcommands
-        used = set(re.findall(r"factory\.py ([a-z]+)", SKILL))
+        used = set(re.findall(r"(?:factory\.py|bin/factory) ([a-z]+)", SKILL))
         self.assertTrue(used, "the skill should name commands")
         missing = used - subcommands
         self.assertFalse(missing, f"skill names commands the controller does not have: {sorted(missing)}")

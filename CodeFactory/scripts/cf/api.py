@@ -263,7 +263,7 @@ def api_state(cfg: dict) -> dict:
             "max_parallel_jobs": cfg["max_parallel_jobs"], "max_parallel_subtasks": cfg["max_parallel_subtasks"],
             "max_rounds": cfg["max_rounds"], "reviewers_defaults": cfg["reviewers"]["defaults"],
             "reviewers_always": cfg["reviewers"]["always"], "auto_merge": cfg["auto_merge"],
-            "target_repo": cfg.get("target_repo", ""), "base_branch": cfg["github"]["base_branch"],
+            "target_repo": config.target_repo(cfg), "base_branch": cfg["github"]["base_branch"],
         },
         "scheduler": scheduler_status(cfg),
         "catalog": {
@@ -373,7 +373,7 @@ def job_live(job_id: str) -> dict:
 
 def spawn(args: list[str]) -> None:
     """Run `factory.py <args>` detached, so a click returns immediately."""
-    subprocess.Popen([sys.executable, str(paths.ENTRY), *args], cwd=str(paths.ROOT),
+    subprocess.Popen([sys.executable, str(paths.ENTRY), *args], cwd=str(paths.PROJECT or paths.ROOT),
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 

@@ -30,6 +30,14 @@ def load() -> dict:
     return cfg
 
 
+def target_repo(cfg: dict) -> str:
+    """The repository the factory builds in. In project mode that is the project that holds factory/, so the
+    project config never stores an absolute path. In legacy mode it is target_repo from the config."""
+    if paths.PROJECT is not None:
+        return str(paths.PROJECT)
+    return cfg.get("target_repo", "") or ""
+
+
 def save(cfg: dict) -> None:
     util.write_json(paths.CONFIG, cfg)
 

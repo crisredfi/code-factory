@@ -128,6 +128,7 @@ def render_board() -> None:
         lines.append(f"## {col} ({len(rows)})")
         lines += [f"- **{j['priority']}** `{j['job_id']}` {j['title']}" for j in rows] or ["_empty_"]
         lines.append("")
+    paths.BOARD.parent.mkdir(parents=True, exist_ok=True)  # a fresh project has no .state/ yet
     paths.BOARD.write_text("\n".join(lines))
 
 

@@ -58,15 +58,19 @@ class LintGetsOneFix(unittest.TestCase):
                            env={**os.environ, "CF_FAILFAST_FILE": str(marker)})
         return bool(r.stdout.strip()) and marker.exists()
 
-    def test_first_lint_failure_passes_second_stops_and_a_pass_resets(self):
+    def test_lint_failures_never_stop_the_run(self):
+        # Lint reports style on the whole project. The gate lints only the changed files, so a violation the builder
+        # did not cause must not end its run, however many times it fails.
         lint = 'swiftlint lint --strict --quiet f.swift > l.log 2>&1; echo "EXIT: $?"'
         with tempfile.TemporaryDirectory() as d:
-            self.assertFalse(self._run(d, lint, "EXIT: 2\nf.swift:1:1: error: Trailing Newline Violation"))
-            self.assertTrue(self._run(d, lint, "EXIT: 2\nf.swift:1:1: error: Trailing Newline Violation"))
+            for _ in range(3):
+                self.assertFalse(self._run(d, lint, "EXIT: 2\nf.swift:1:1: error: Trailing Newline Violation"))
+            self.assertFalse(self._run(d, "make lint", "EXIT: 2\nerror: Violation"))
+
+    def test_lint_in_the_same_command_as_a_test_still_stops_on_the_test(self):
+        both = 'swiftlint lint --quiet f.swift && swift test > g.log 2>&1; echo "exit=$?"'
         with tempfile.TemporaryDirectory() as d:
-            self.assertFalse(self._run(d, lint, "EXIT: 2\nerror: Violation"))
-            self.assertFalse(self._run(d, lint, "EXIT: 0"))  # clean run resets the count
-            self.assertFalse(self._run(d, lint, "EXIT: 2\nerror: Violation"))
+            self.assertTrue(self._run(d, both, "✘ Test run failed\nexit=1"))
 
     def test_test_failures_always_stop(self):
         t = 'swift test --filter A > g.log 2>&1; echo "exit=$?"'

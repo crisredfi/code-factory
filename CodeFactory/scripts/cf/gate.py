@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
 
-from . import state, util
+from . import config, state, util
 from .util import FactoryError
 
 
@@ -57,9 +58,10 @@ def zero_tests_ran(output: str) -> bool:
 
 
 def target(cfg: dict) -> Path:
-    if not cfg.get("target_repo"):
+    path = config.target_repo(cfg)
+    if not path:
         raise FactoryError("set target_repo in factory.config.json first")
-    return Path(cfg["target_repo"])
+    return Path(path)
 
 
 def worktree_path(st: dict, cfg: dict) -> Path:
@@ -261,7 +263,8 @@ def run_gate(st: dict, cfg: dict) -> str:
     elif not problems:
         try:
             res = subprocess.run(["bash", str(checks)], cwd=str(wt), capture_output=True, text=True,
-                                 timeout=timeout)
+                                 timeout=timeout,
+                                 env={**os.environ, "FACTORY_BASE": cfg["github"]["base_branch"]})
             output = res.stdout + res.stderr
             if res.returncode != 0:
                 problems.append(f"checks exited {res.returncode}")

@@ -9,7 +9,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import models, paths, state, util, watchdog
+from . import config, knowledge, models, paths, state, util, watchdog
 from .util import FactoryError
 
 
@@ -81,6 +81,10 @@ def run_agent(prompt: str, model: str, cwd, log: Path, cfg: dict, dry: bool,
     cmd = [cfg["runner"]["command"], "-p", "--model", model, *cfg["runner"].get("extra_args", [])]
     if job_dir is not None:
         cmd += ["--add-dir", str(job_dir)]
+    ref = knowledge.reference_dir(cfg)
+    if ref is not None:
+        cmd += ["--add-dir", str(ref)]
+        prompt = knowledge.note(cfg) + prompt
     marker = None
     if cfg.get("fail_fast", {}).get("enabled", True):
         marker = log.with_name(log.name + ".failfast.json")
@@ -158,7 +162,7 @@ def execute(job_id: str, items: list[dict], cfg: dict, dry: bool, out=print) -> 
     self_heal.max_retries times. After that it raises StuckAgent.
     """
     st = state.load_state(job_id)
-    cwd = st.get("worktree") or cfg.get("target_repo") or None
+    cwd = st.get("worktree") or config.target_repo(cfg) or None
     profile = models.load_profile()
     heal = cfg["self_heal"]
     attempts = 1 + (heal["max_retries"] if heal["enabled"] else 0)
