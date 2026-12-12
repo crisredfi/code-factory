@@ -65,9 +65,13 @@ def build_prompt(st: dict, cfg: dict, agent: str, output_rel: str, extra: str = 
 
 def runner_env(cfg: dict, env: dict) -> dict:
     """Add the config's `runner.env` (plain name/value pairs, for example a project's test-skip switches)
-    to an agent's environment. The config wins over the shell."""
+    to an agent's environment. The config wins over the shell. `runner.config_dir`, when set, becomes the agent's
+    CLAUDE_CONFIG_DIR, so agents keep their own Claude settings and memory."""
     out = dict(env)
     out.update({k: str(v) for k, v in cfg.get("runner", {}).get("env", {}).items()})
+    config_dir = cfg.get("runner", {}).get("config_dir")
+    if config_dir:
+        out["CLAUDE_CONFIG_DIR"] = str(Path(config_dir).expanduser())
     return out
 
 

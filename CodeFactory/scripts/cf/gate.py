@@ -81,6 +81,25 @@ def repoint_worktree(st: dict, cfg: dict) -> bool:
     return True
 
 
+AGENT_STATE_EXCLUDES = [".claude/ce-memory.db", ".claude/memory/", ".claude/ce-activity.jsonl",
+                        ".claude/ce-evidence.json", ".factory-logs/", "DerivedData/"]
+
+
+def exclude_agent_state(repo: Path) -> None:
+    """Add the agent-state ignores to the repo's shared info/exclude (idempotent), so the dirty-tree check
+    needs no per-file exceptions. Worktrees share the common dir's exclude file."""
+    common = Path(util.git(repo, "rev-parse", "--git-common-dir").strip())
+    if not common.is_absolute():
+        common = repo / common
+    f = common / "info" / "exclude"
+    have = f.read_text().splitlines() if f.exists() else []
+    missing = [p for p in AGENT_STATE_EXCLUDES if p not in have]
+    if missing:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        text = f.read_text() if f.exists() else ""
+        f.write_text(text + ("" if not text or text.endswith("\n") else "\n") + "\n".join(missing) + "\n")
+
+
 def ensure_worktree(st: dict, cfg: dict) -> Path:
     """Create (or reuse) the job's checkout on its own branch, from the base branch."""
     wt = worktree_path(st, cfg)
@@ -96,6 +115,7 @@ def ensure_worktree(st: dict, cfg: dict) -> Path:
         # so the new run starts from the base branch and no earlier work is lost.
         util.git(repo, "branch", "-m", st["branch"], f"{st['branch']}-old-{util.stamp()}")
     util.git(repo, "worktree", "add", "-b", st["branch"], str(wt), f"origin/{base}")
+    exclude_agent_state(repo)
     st["worktree"] = str(wt)
     return wt
 
