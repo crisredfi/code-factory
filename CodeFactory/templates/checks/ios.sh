@@ -10,8 +10,8 @@ DESTINATION="${FACTORY_DESTINATION:-__DESTINATION__}"
 CONTAINER=(-project "$PROJECT_FILE")
 if [ -n "${FACTORY_WORKSPACE:-}" ]; then CONTAINER=(-workspace "$FACTORY_WORKSPACE"); fi
 
-# Lint only the Swift files this branch changes (against the base branch), so violations already in the project
-# never block a job. Lint without fixing: SwiftLint only reports (never pass --fix here).
+# Lint only the lines this branch adds. Violations already in the project are reported but never block a job:
+# they are not this branch's to fix, and a project-wide lint would stall every job.
 if command -v swiftlint >/dev/null 2>&1; then
   base="$(git merge-base HEAD "${FACTORY_BASE:-develop}" 2>/dev/null || git merge-base HEAD "origin/${FACTORY_BASE:-develop}" 2>/dev/null || true)"
   changed=()
@@ -19,7 +19,46 @@ if command -v swiftlint >/dev/null 2>&1; then
     while IFS= read -r f; do changed+=("$f"); done < <(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.swift')
   fi
   if [ "${#changed[@]}" -gt 0 ]; then
-    swiftlint lint --strict --quiet "${changed[@]}"
+    LINT_NEW_LINES="$(cat <<'PY'
+# Fail only on SwiftLint violations on lines this branch added. Reads the swiftlint JSON on stdin.
+import json, os, re, subprocess, sys
+
+base = sys.argv[1]
+violations = json.load(sys.stdin)
+cwd = os.getcwd()
+added_cache = {}
+
+
+def added_lines(path):
+    if path not in added_cache:
+        diff = subprocess.run(["git", "diff", "-U0", base, "HEAD", "--", path],
+                              capture_output=True, text=True).stdout
+        lines = set()
+        for m in re.finditer(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", diff, re.M):
+            start, count = int(m.group(1)), int(m.group(2) or 1)
+            lines.update(range(start, start + count))
+        added_cache[path] = lines
+    return added_cache[path]
+
+
+new, old = [], 0
+for v in violations:
+    path = os.path.relpath(v["file"], cwd)
+    if v["line"] in added_lines(path):
+        new.append(v)
+    else:
+        old += 1
+for v in new:
+    print(f"{v['file']}:{v['line']}:{v.get('character', 1)}: error: {v['rule_id']}: {v['reason']}")
+print(f"swiftlint on changed lines: {len(new)} new, {old} already in the project (not blocking)")
+sys.exit(1 if new else 0)
+PY
+    )"
+    lint_json="$(mktemp)"
+    swiftlint lint --quiet --reporter json -- "${changed[@]}" > "$lint_json" || true  # exit code is decided below
+    python3 -c "$LINT_NEW_LINES" "$base" < "$lint_json"; lint_status=$?
+    rm -f "$lint_json"
+    [ "$lint_status" -eq 0 ] || exit 1
   fi
 fi
 
