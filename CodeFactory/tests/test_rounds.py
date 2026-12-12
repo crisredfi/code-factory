@@ -32,6 +32,14 @@ class RoundLimit(Base):
         with self.assertRaises(FactoryError):
             lifecycle.set_round_limit("issue-7", 500)
 
+    def test_lowering_is_said_out_loud(self):
+        lifecycle.set_round_limit("issue-7", 11)
+        self.assertIn("lowered", lifecycle.set_round_limit("issue-7", 8))
+
+    def test_show_prints_round_of_limit(self):
+        from cf import report
+        self.assertIn("round 4 of 5", report.show("issue-7"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ import argparse
 import json
 import sys
 
-from . import api, config, github, knowledge, lifecycle, models, queue, report, state, steps, agents, reviewers, watchdog
+from . import api, config, paths, github, knowledge, lifecycle, models, queue, report, state, steps, agents, reviewers, watchdog
 from .util import FactoryError, names_in
 
 
@@ -172,6 +172,10 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     watchdog.install_exit_guard()
     try:
+        if paths.PROJECT is None:
+            raise FactoryError(
+                "no factory project found: run this from a project that has factory/factory.config.json "
+                "(create one with scripts/install.py), or set CODEFACTORY_PROJECT to the project folder")
         cfg = config.load()
         github.set_repo(cfg)
         run(args, cfg)

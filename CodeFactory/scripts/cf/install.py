@@ -25,6 +25,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import config
+
 FACTORY_HOME = Path(__file__).resolve().parents[2]  # CodeFactory/
 TEMPLATES = FACTORY_HOME / "templates"
 
@@ -146,6 +148,7 @@ def build_config(root: Path, stack: str, facts: dict) -> dict:
     cfg = json.loads((TEMPLATES / "project-config.json").read_text())
     info = STACKS[stack]
     cfg["stack"] = stack
+    cfg["max_parallel_subtasks"] = config.default_parallel_subtasks(cfg)
     cfg["github"]["repo"] = github_repo(git(root, "remote", "get-url", "origin"))
     cfg["github"]["base_branch"] = base_branch(root)
     cfg["local_state_paths"] = [".claude/", ".DS_Store", *info["local"]]
