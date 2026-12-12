@@ -264,7 +264,7 @@ def run_gate(st: dict, cfg: dict) -> str:
         try:
             res = subprocess.run(["bash", str(checks)], cwd=str(wt), capture_output=True, text=True,
                                  timeout=timeout,
-                                 env={**os.environ, "FACTORY_BASE": cfg["github"]["base_branch"]})
+                                 env={**os.environ, "FACTORY_BASE": cfg["github"]["base_branch"], "FACTORY_WORKTREE": str(wt)})
             output = res.stdout + res.stderr
             if res.returncode != 0:
                 problems.append(f"checks exited {res.returncode}")
