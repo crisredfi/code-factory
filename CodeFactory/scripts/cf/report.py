@@ -75,6 +75,16 @@ def plan(job_id: str, cfg: dict) -> str:
                      for n, w in enumerate(waves(p["subtasks"]), 1))
 
 
+def doctor_gate(cfg: dict) -> str:
+    """Run the checks script on a clean temporary worktree of the base branch and report pass or fail."""
+    from . import gate
+    res = gate.run_on_base(gate.target(cfg), cfg["github"]["base_branch"], cfg["checks_command"],
+                           cfg.get("checks_timeout_s", 1800))
+    tail = "\n".join(res["output"].splitlines()[-30:])
+    return (f"[{'ok' if res['passed'] else 'FAIL'}] checks on clean {cfg['github']['base_branch']} "
+            f"({res['sha'][:10]})\n\n{tail}")
+
+
 def doctor(cfg: dict) -> str:
     from . import paths
     out, ok = [], True

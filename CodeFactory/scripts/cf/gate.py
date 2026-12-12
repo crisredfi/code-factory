@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 from . import config, state, util
@@ -55,6 +56,86 @@ def zero_tests_ran(output: str) -> bool:
     nothing: the suite may be skipped, filtered out, or not registered. Silent skips are the common trap in
     fresh worktrees (missing fixtures, switches set in the environment)."""
     return bool(ZERO_TESTS.search(output))
+
+
+FAILURE_LINE = re.compile(r"\berror\b|\bfail(ed|ure|ures|s)?\b|\bnot ok\b|\u2717|\u2718", re.IGNORECASE)
+ZERO_FAILURES = re.compile(r"\b0 (failures?|errors?)\b", re.IGNORECASE)
+
+
+def failure_signature(output: str, wt: str) -> list[str]:
+    """The failing lines of a checks run: sorted, unique, with the checkout path replaced, so the same failure on
+    two checkouts gives the same signature. Summaries such as `0 failures` are not failures."""
+    lines = set()
+    for line in output.splitlines():
+        s = " ".join(line.replace(wt, "<wt>").split())
+        if s and FAILURE_LINE.search(s) and not ZERO_FAILURES.search(s):
+            lines.add(s)
+    return sorted(lines)
+
+
+def is_preexisting(base: dict, signature: list[str]) -> bool:
+    """True only when the base failed with exactly this non-empty failure signature (conservative)."""
+    return bool(not base["passed"] and signature and base["signature"] == signature)
+
+
+def cwd_warning(output: str, wt: str) -> str | None:
+    """The checks script may print `FACTORY_CHECKS_CWD=<path>`. When it does and the path is not the job's
+    checkout, the checks ran against the wrong tree. No such line means nothing to compare."""
+    m = re.search(r"^FACTORY_CHECKS_CWD=(.+)$", output, re.M)
+    if m and os.path.realpath(m.group(1).strip()) != os.path.realpath(wt):
+        return f"checks ran in {m.group(1).strip()}, not in the job's worktree {wt}"
+    return None
+
+
+def run_checks(cwd: Path, script: Path, base_branch: str, timeout: int) -> tuple[int | None, str]:
+    """Run the checks script in `cwd`. Returns (exit code, output); the code is None on timeout."""
+    env = {**os.environ, "FACTORY_BASE": base_branch, "FACTORY_WORKTREE": str(cwd), "FACTORY_CHECKS_CWD": str(cwd)}
+    try:
+        res = subprocess.run(["bash", str(script)], cwd=str(cwd), capture_output=True, text=True,
+                             timeout=timeout, env=env)
+        return res.returncode, res.stdout + res.stderr
+    except subprocess.TimeoutExpired:
+        return None, "checks timed out"
+
+
+def _base_sha(repo: Path, base: str) -> str:
+    remote = util.git(repo, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{base}", check=False).strip()
+    return util.git(repo, "rev-parse", f"origin/{base}" if remote else base).strip()
+
+
+def run_on_base(repo: Path, base: str, checks_rel: str, timeout: int) -> dict:
+    """Run the checks script in a clean temporary worktree of the base branch, then remove the worktree."""
+    sha = _base_sha(repo, base)
+    tmp = Path(tempfile.mkdtemp(prefix="factory-baseline-")) / "wt"
+    util.git(repo, "worktree", "add", "--detach", str(tmp), sha)
+    try:
+        script = tmp / checks_rel
+        if not script.exists():
+            script = repo / checks_rel
+        code, output = run_checks(tmp, script, base, timeout)
+    finally:
+        util.git(repo, "worktree", "remove", "--force", str(tmp), check=False)
+    return {"sha": sha, "passed": code == 0, "code": code, "output": output,
+            "signature": failure_signature(output, str(tmp))}
+
+
+def baseline(repo: Path, base: str, checks_rel: str, cache: Path, timeout: int) -> dict:
+    """The checks result on the base commit, cached in `cache` (the job's baseline.md) per base sha."""
+    sha = _base_sha(repo, base)
+    if cache.exists():
+        try:
+            data = json.loads(cache.read_text().split("```json\n", 1)[1].split("\n```", 1)[0])
+            if data.get("sha") == sha:
+                return data
+        except (IndexError, ValueError):
+            pass
+    res = run_on_base(repo, base, checks_rel, timeout)
+    data = {k: res[k] for k in ("sha", "passed", "code", "signature")}
+    tail = "\n".join(res["output"].splitlines()[-40:])
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(f"BASELINE: {'PASS' if data['passed'] else 'FAIL'}\nBASE: {sha}\n\n```json\n"
+                     f"{json.dumps(data)}\n```\n\n## Output (tail)\n```\n{tail}\n```\n")
+    return data
 
 
 def target(cfg: dict) -> Path:
@@ -223,6 +304,7 @@ def run_gate(st: dict, cfg: dict) -> str:
     rd = state.round_dir(st)
     rd.mkdir(parents=True, exist_ok=True)
     problems: list[str] = []
+    notes: list[str] = []
     git = util.git
     removed = []
     try:
@@ -261,17 +343,26 @@ def run_gate(st: dict, cfg: dict) -> str:
     if not checks.exists():
         problems.append(f"checks script missing: {checks}")
     elif not problems:
-        try:
-            res = subprocess.run(["bash", str(checks)], cwd=str(wt), capture_output=True, text=True,
-                                 timeout=timeout,
-                                 env={**os.environ, "FACTORY_BASE": cfg["github"]["base_branch"], "FACTORY_WORKTREE": str(wt)})
-            output = res.stdout + res.stderr
-            if res.returncode != 0:
-                problems.append(f"checks exited {res.returncode}")
-            elif cfg.get("zero_tests_fails", True) and zero_tests_ran(output):
-                problems.append("checks passed but ran zero tests: a green run with no tests proves nothing")
-        except subprocess.TimeoutExpired:
+        code, output = run_checks(wt, checks, base, timeout)
+        if code is None:
             problems.append("checks timed out")
+        elif code != 0:
+            sig = failure_signature(output, str(wt))
+            try:
+                known = baseline(target(cfg), base, cfg["checks_command"],
+                                 state.job_dir(st["job_id"]) / "baseline.md", timeout)
+            except FactoryError:
+                known = {"passed": True, "signature": []}
+            if is_preexisting(known, sig):
+                notes.append("pre-existing failure, not caused by this branch: the base commit "
+                             f"{known['sha'][:10]} fails the checks the same way ({len(sig)} failing line(s))")
+            else:
+                problems.append(f"checks exited {code}")
+        elif cfg.get("zero_tests_fails", True) and zero_tests_ran(output):
+            problems.append("checks passed but ran zero tests: a green run with no tests proves nothing")
+        wrong = cwd_warning(output, str(wt))
+        if wrong:
+            notes.append(wrong)
         if not problems:
             extra_problems, extra_output = run_extra_checks(
                 wt, extra_checks(changed, cfg.get("extra_checks", [])), timeout)
@@ -283,6 +374,7 @@ def run_gate(st: dict, cfg: dict) -> str:
     warns = warnings_in(output)
     summary = "".join(f"- {p}\n" for p in problems)
     summary += "".join(f"- warning: {w}\n" for w in warns)
+    summary += "".join(f"- note: {n}\n" for n in notes)
     if removed:
         summary += f"- removed local tool state from the branch (kept on disk): {', '.join(removed)}\n"
     summary = summary or "- checks passed\n"
