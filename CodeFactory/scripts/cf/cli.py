@@ -51,7 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("knowledge", "pull the platform knowledge repo the agents read (clone once, then fast-forward)",
         ("action", {"choices": ["pull", "status"]}))
     add("serve", "dashboard and JSON API on 127.0.0.1", ("--port", {"type": int, "default": 8765}))
-    add("doctor", "check config, agents, gh, runner and the checks script")
+    add("doctor", "check config, agents, gh, runner and the checks script; --gate runs the checks on a clean base worktree",
+        ("--gate", {"action": "store_true"}))
     return p
 
 
@@ -164,7 +165,7 @@ def run(args, cfg: dict) -> None:
     elif c == "serve":
         api.serve(args.port)
     elif c == "doctor":
-        print(report.doctor(cfg))
+        print(report.doctor_gate(cfg) if args.gate else report.doctor(cfg))
 
 
 def main(argv: list[str] | None = None) -> int:
