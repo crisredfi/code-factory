@@ -251,6 +251,7 @@ def job_view(st: dict, cfg: dict) -> dict:
     view["pr_url"] = _web_url(st.get("pr_url"))
     view["next"] = next_action(st, cfg, queue.read_scheduler())
     view["error"] = st.get("last_error")
+    view["timing"] = state.stage_timing(st)
     return view
 
 

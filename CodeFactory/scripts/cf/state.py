@@ -60,12 +60,59 @@ def set_state(st: dict, to: str, note: str = "", force: bool = False) -> None:
     if to != frm and not force and to not in TRANSITIONS.get(frm, set()):
         raise FactoryError(f"{st['job_id']}: illegal transition {frm} -> {to} (use --force to override)")
     st["history"].append({"at": now(), "from": frm, "to": to, "note": note})
+    if to != frm:
+        _roll_visit(st, to)
     st["state"] = to
     st["updated_at"] = now()
     save_state(st)
     render_board()
     from . import notify  # lazy: notify depends on state
     notify.transitioned(st, frm, to, note)
+
+
+def _roll_visit(st: dict, to: str) -> None:
+    """Close the stage visit that is open and start one for `to`. Old records have no "stages"; they start here."""
+    ts = now()
+    visits = st.setdefault("stages", [])
+    if visits and visits[-1].get("ended_at") is None:
+        visits[-1]["ended_at"] = ts
+    visits.append({"stage": to, "started_at": ts, "ended_at": None, "agent_s": 0})
+
+
+def add_agent_seconds(job_id: str, seconds: float) -> None:
+    """Add time spent inside an agent run to the job's open stage visit (opened now if the record has none)."""
+    with LOCK:
+        st = load_state(job_id)
+        visits = st.setdefault("stages", [])
+        if not visits or visits[-1].get("ended_at") is not None or visits[-1]["stage"] != st["state"]:
+            visits.append({"stage": st["state"], "started_at": st.get("updated_at", now()), "ended_at": None,
+                           "agent_s": 0})
+        visits[-1]["agent_s"] = round(visits[-1].get("agent_s", 0) + seconds, 1)
+        save_state(st)
+
+
+def _epoch(ts: str) -> float:
+    import datetime as dt
+    return dt.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
+
+
+def stage_timing(st: dict) -> list[dict]:
+    """Per stage, summed over its visits: wall time, agent time (inside run_watched) and idle (wall minus agent)."""
+    rows: dict[str, dict] = {}
+    for v in st.get("stages") or []:
+        try:
+            end = _epoch(v["ended_at"]) if v.get("ended_at") else _epoch(now())
+            wall = max(0, end - _epoch(v["started_at"]))
+        except (KeyError, ValueError):
+            continue
+        r = rows.setdefault(v["stage"], {"stage": v["stage"], "visits": 0, "wall_s": 0, "agent_s": 0})
+        r["visits"] += 1
+        r["wall_s"] += wall
+        r["agent_s"] += v.get("agent_s", 0) or 0
+    for r in rows.values():
+        r["wall_s"], r["agent_s"] = round(r["wall_s"]), round(r["agent_s"])
+        r["idle_s"] = max(0, r["wall_s"] - r["agent_s"])
+    return list(rows.values())
 
 
 def new_state(job_id, issue, title, url, labels, cfg, queue_pos) -> dict:
@@ -82,6 +129,7 @@ def new_state(job_id, issue, title, url, labels, cfg, queue_pos) -> dict:
         "phase": None, "round": 0, "round_limit": cfg["max_rounds"], "gate": None,
         "branch": f"factory/{job_id}", "worktree": None, "pr": None, "pr_url": None,
         "created_at": ts, "updated_at": ts,
+        "stages": [{"stage": "QUEUED", "started_at": ts, "ended_at": None, "agent_s": 0}],
         "history": [{"at": ts, "from": None, "to": "QUEUED", "note": "synced from GitHub"}],
     }
 
