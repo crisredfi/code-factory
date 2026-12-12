@@ -5,6 +5,7 @@ import concurrent.futures as cf
 import datetime as dt
 import fcntl
 import re
+import time
 from pathlib import Path
 
 from . import github, lifecycle, paths, reviewers, state, util
@@ -271,3 +272,39 @@ def run_tick(cfg: dict, dry: bool = False, out=print) -> bool:
         finally:
             fcntl.flock(fh, fcntl.LOCK_UN)
     return True
+
+
+def drain_pending(cfg: dict) -> bool:
+    """True while a job is in an ACTIVE state or a queued job could start now (a dry look, nothing changes)."""
+    rows = list(state.load_index()["jobs"].values())
+    if any(r["state"] in ACTIVE for r in rows):
+        return True
+    return any(l.startswith("would start") for l in next_jobs(cfg, True))
+
+
+def drain(cfg: dict, dry: bool = False, max_ticks: int = 200, wait: int = 5, max_lock_waits: int = 60,
+          out=print, sleep=time.sleep) -> int:
+    """Tick until no job is active and no queued job can start, so a job runs on to a parked state with no gaps.
+
+    Ticks never overlap: run_tick returns False while another holds the lock, then we wait `wait` seconds and try
+    again, up to `max_lock_waits` times in a row. `max_ticks` caps the ticks that ran. A dry run does one tick,
+    because a dry tick changes nothing. SIGTERM and SIGINT end the process through watchdog.install_exit_guard.
+    Returns the number of ticks that ran."""
+    ran = waits = 0
+    while drain_pending(cfg):
+        if ran >= max_ticks:
+            out(f"drain: stopped at --max-ticks {max_ticks}; work remains")
+            break
+        if not run_tick(cfg, dry, out):
+            waits += 1
+            if waits > max_lock_waits:
+                raise FactoryError(f"drain: another tick held the lock for {max_lock_waits} tries; giving up")
+            sleep(wait)
+            continue
+        waits = 0
+        ran += 1
+        if dry:
+            break
+    else:
+        out(f"drain: done after {ran} tick(s); nothing active, nothing startable")
+    return ran

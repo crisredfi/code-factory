@@ -25,6 +25,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("status", "show the board")
     add("next", "start queued jobs up to max_parallel_jobs")
     add("tick", "reconcile, start queued jobs, step active jobs", dry)
+    add("drain", "tick until no job is active and no queued job can start (never two ticks at once)", dry,
+        ("--max-ticks", {"type": int, "default": 200}), ("--wait", {"type": int, "default": 5}))
     add("step", "run the agents for a job's stage, then advance", job, dry)
     add("run", "run agents for a stage without advancing", job, ("--stage", {}), ("--agent", {}), ("--model", {}), dry)
     add("advance", "apply the gate for the current stage", job)
@@ -66,6 +68,8 @@ def run(args, cfg: dict) -> None:
         print("\n".join(queue.next_jobs(cfg)))
     elif c == "tick":
         queue.run_tick(cfg, args.dry_run)
+    elif c == "drain":
+        queue.drain(cfg, args.dry_run, args.max_ticks, args.wait)
     elif c == "step":
         steps.step_job(args.job, cfg, args.dry_run)
     elif c == "run":
