@@ -50,8 +50,19 @@ def mark_ready(pr_url: str) -> None:
     util.gh("pr", "ready", pr_url)
 
 
+def pr_state(pr_url: str) -> str:
+    return util.gh("pr", "view", pr_url, "--json", "state", "--jq", ".state").strip()
+
+
 def merge_pr(pr_url: str, method: str) -> None:
-    util.gh("pr", "merge", pr_url, f"--{method}", "--delete-branch")
+    """Squash-merge the PR. gh merges on GitHub first and then deletes the local branch, which fails
+    while a job worktree has it checked out. The merge already happened by then, so ask GitHub: a
+    PR that is MERGED is a success, whatever the cleanup said."""
+    try:
+        util.gh("pr", "merge", pr_url, f"--{method}", "--delete-branch")
+    except util.FactoryError:
+        if pr_state(pr_url) != "MERGED":
+            raise
 
 
 MARKER = "<!-- factory -->"
