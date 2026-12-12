@@ -199,6 +199,22 @@ class FullFlow(Base):
         self.sync([issue(7, "Add a thing", ["factory", "priority:P1"])])
         queue.next_jobs(self.cfg_now())
 
+    def test_reject_as_already_delivered_needs_evidence_and_marks_superseded(self):
+        self.write("issue-7", "intake.md", "DECISION: REJECT\nRISK: LOW\nSCOPE: small\nALREADY_DELIVERED: yes, done\n")
+        with self.assertRaises(util.FactoryError):
+            steps.apply("issue-7", self.cfg_now())
+        self.write("issue-7", "intake.md", "DECISION: REJECT\nRISK: LOW\nSCOPE: small\nALREADY_DELIVERED: PR #12 (abc1234), Foo.swift and FooTests\n")
+        to, note = steps.apply("issue-7", self.cfg_now())
+        self.assertEqual(to, "REJECTED")
+        st = state.load_state("issue-7")
+        self.assertTrue(st["superseded"])
+        self.assertIn("PR #12", st["superseded_note"])
+
+    def test_plain_reject_is_not_superseded(self):
+        self.write("issue-7", "intake.md", "DECISION: REJECT\nRISK: LOW\nSCOPE: small\nALREADY_DELIVERED: none\n")
+        steps.apply("issue-7", self.cfg_now())
+        self.assertFalse(state.load_state("issue-7").get("superseded"))
+
     def test_accept_creates_worktree_and_spec_moves_to_build(self):
         self.write("issue-7", "intake.md", "DECISION: ACCEPT\nRISK: LOW\nSCOPE: small\nREVIEWERS_DROP: architecture\n")
         to, _ = steps.apply("issue-7", self.cfg_now())
@@ -448,6 +464,26 @@ class Lifecycle(Base):
         state.save_state(child)
         lifecycle.reconcile(self.cfg_now())
         self.assertEqual(state.load_state("issue-20")["state"], "COMPLETE")
+
+    def test_superseded_child_satisfies_parent_but_plain_rejected_blocks(self):
+        self.sync([issue(20, "parent"), issue(21, "a", body="Parent: #20\n"), issue(22, "b", body="Parent: #20\n")])
+        parent = state.load_state("issue-20")
+        parent["state"], parent["children"] = "WAITING_CHILDREN", [21, 22]
+        state.save_state(parent)
+        for n, extra in ((21, {}), (22, {"superseded": True})):
+            kid = state.load_state(f"issue-{n}")
+            kid.update(state="COMPLETE" if n == 21 else "REJECTED", **extra)
+            state.save_state(kid)
+        lifecycle.reconcile(self.cfg_now())
+        self.assertEqual(state.load_state("issue-20")["state"], "COMPLETE")
+        parent = state.load_state("issue-20")
+        parent["state"] = "WAITING_CHILDREN"
+        state.save_state(parent)
+        kid = state.load_state("issue-22")
+        kid["superseded"] = False
+        state.save_state(kid)
+        lifecycle.reconcile(self.cfg_now())
+        self.assertEqual(state.load_state("issue-20")["state"], "WAITING_CHILDREN")
 
     def test_reject_needs_reason_and_parked_state(self):
         self.sync([issue(30, "x")])

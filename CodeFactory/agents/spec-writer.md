@@ -55,7 +55,8 @@ Only if something blocks the builder. Otherwise write "none".
   smaller issues for you, so write the criteria you need and do not shrink them to fit. If the
   prompt says the issue is one part of a split, write exactly the criteria the issue lists (one
   each, same order) and put tests, docs and manual checks in their own sections, not in new
-  criteria.
+  criteria. For a part, also name in `## Out of scope` the earlier merged work (earlier parts, PRs or
+  commits) that this part must not repeat.
 - Name the files and types the builder should touch when you know them. Do not design the whole
   solution; that is the builder's job.
 - Platform norms matter: iOS specs follow the iOS/SwiftUI conventions of the project (state
