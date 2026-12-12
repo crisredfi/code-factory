@@ -203,12 +203,34 @@ class ProjectDiscovery(unittest.TestCase):
                           {"CODEFACTORY_PROJECT": str(tmp)})
         self.assertEqual(out, str(tmp))
 
-    def test_legacy_mode_when_no_project_is_linked(self):
-        code = ("import sys; sys.path.insert(0, %r); from cf import paths; "
-                "print(paths.PROJECT); print(paths.CONFIG)") % str(CF_ROOT / "scripts")
-        lines = self.run_in(Path(tempfile.mkdtemp()), code).splitlines()
-        self.assertEqual(lines[0], "None")
-        self.assertEqual(lines[1], str(CF_ROOT / "factory.config.json"))
+    def test_cli_refuses_to_run_without_a_project(self):
+        env = {k: v for k, v in os.environ.items() if k != "CODEFACTORY_PROJECT"}
+        res = subprocess.run([sys.executable, str(CF_ROOT / "scripts" / "factory.py"), "status"],
+                             cwd=tempfile.mkdtemp(), env=env, capture_output=True, text=True)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("factory/factory.config.json", res.stderr)
+        self.assertIn("CODEFACTORY_PROJECT", res.stderr)
+
+    def test_help_works_without_a_project(self):
+        env = {k: v for k, v in os.environ.items() if k != "CODEFACTORY_PROJECT"}
+        res = subprocess.run([sys.executable, str(CF_ROOT / "scripts" / "factory.py"), "--help"],
+                             cwd=tempfile.mkdtemp(), env=env, capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0)
+
+
+class ParallelDefaults(unittest.TestCase):
+    def test_claude_runner_keeps_three(self):
+        cfg = json.loads((install.TEMPLATES / "project-config.json").read_text())
+        self.assertEqual(config.default_parallel_subtasks(cfg), 3)
+
+    def test_local_build_model_defaults_to_one(self):
+        cfg = {"stages": {"build": {"model": "local:qwen"}}}
+        self.assertEqual(config.default_parallel_subtasks(cfg), 1)
+
+    def test_local_specialist_defaults_to_one(self):
+        cfg = {"stages": {"build": {"model": "claude-sonnet-5-5"}},
+               "agents": {"catalog": {"x": {"model": "local:qwen"}}}}
+        self.assertEqual(config.default_parallel_subtasks(cfg), 1)
 
 
 class TargetRepo(unittest.TestCase):
@@ -217,14 +239,6 @@ class TargetRepo(unittest.TestCase):
         try:
             paths.PROJECT = Path("/tmp/some-project")
             self.assertEqual(config.target_repo({"target_repo": "/elsewhere"}), "/tmp/some-project")
-        finally:
-            paths.PROJECT = saved
-
-    def test_legacy_mode_keeps_the_configured_target(self):
-        saved = paths.PROJECT
-        try:
-            paths.PROJECT = None
-            self.assertEqual(config.target_repo({"target_repo": "/elsewhere"}), "/elsewhere")
         finally:
             paths.PROJECT = saved
 

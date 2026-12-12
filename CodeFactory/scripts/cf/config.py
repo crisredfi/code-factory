@@ -23,10 +23,25 @@ EDITABLE = {
 }
 
 
+CLAUDE_PARALLEL_SUBTASKS = 3
+LOCAL_PARALLEL_SUBTASKS = 1  # one local model serves one request at a time
+
+
+def default_parallel_subtasks(cfg: dict) -> int:
+    """1 when build or the specialists run on a local model (stage model, specialist model or local: key), else 3."""
+    specs = [cfg.get("stages", {}).get(s, {}).get("model", "") for s in ("build", "specialists")]
+    specs += [a.get("model", "") for a in cfg.get("agents", {}).get("catalog", {}).values()]
+    if any(str(m).startswith("local:") for m in specs):
+        return LOCAL_PARALLEL_SUBTASKS
+    return CLAUDE_PARALLEL_SUBTASKS
+
+
 def load() -> dict:
     cfg = util.read_json(paths.CONFIG, None)
     if cfg is None:
         raise FactoryError(f"missing config: {paths.CONFIG}")
+    if "max_parallel_subtasks" not in cfg:
+        cfg["max_parallel_subtasks"] = default_parallel_subtasks(cfg)
     return cfg
 
 

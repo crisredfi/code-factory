@@ -9,8 +9,8 @@ Each project that uses the factory has its own factory/ folder, made by scripts/
   <project>/factory/.state/              queue, jobs, board, locks (not committed)
 
 The project is taken from $CODEFACTORY_PROJECT, or else found by walking up from the working directory to the
-first folder that has factory/factory.config.json. With no project found, the factory runs in legacy mode
-from CodeFactory/ itself (its own factory.config.json and state), as it did before projects had their own folder.
+first folder that has factory/factory.config.json. With no project found the CLI refuses to run (cli.main);
+PROJECT stays None so tests and install.py can import this module.
 
 Tests point these at a temporary copy; nothing else hard-codes a path.
 """

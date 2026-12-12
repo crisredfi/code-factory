@@ -174,15 +174,19 @@ class SettingTheProfile(Env):
             models.set_stages(["build"], self.cfg)
 
     def test_cli_profile_set_show_clear(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            cli.main(["profile", "set", "build=local:qwen3.6-35b-a3b-splash", "review.code=claude-sonnet-5-5"])
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            cli.main(["profile", "show"])
-        self.assertIn("local:qwen3.6-35b-a3b-splash", out.getvalue())
-        self.assertIn("claude-sonnet-5-5", out.getvalue())
-        with contextlib.redirect_stdout(io.StringIO()):
-            cli.main(["profile", "clear"])
+        saved, paths.PROJECT = paths.PROJECT, self.tmp  # the CLI refuses to run without a project
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                cli.main(["profile", "set", "build=local:qwen3.6-35b-a3b-splash", "review.code=claude-sonnet-5-5"])
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli.main(["profile", "show"])
+            self.assertIn("local:qwen3.6-35b-a3b-splash", out.getvalue())
+            self.assertIn("claude-sonnet-5-5", out.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()):
+                cli.main(["profile", "clear"])
+        finally:
+            paths.PROJECT = saved
         self.assertFalse(paths.PROFILE.exists())
 
     def test_cli_profile_set_with_no_pairs_is_an_error(self):

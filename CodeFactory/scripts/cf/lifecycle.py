@@ -209,9 +209,10 @@ def feedback_job(st: dict, cfg: dict, text: str) -> None:
         state.set_state(st, "SPEC", f"human approved before the spec (feedback {k} saved)")
         return
     st["round"] += 1
-    st["round_limit"] = st["round"] + cfg["max_rounds"]
+    old = st.get("round_limit") or 0
+    st["round_limit"] = max(old, st["round"] + cfg["max_rounds"])  # feedback never lowers an existing limit
     st["phase"] = "revise"
-    state.set_state(st, "BUILD", f"human feedback {k}: new round budget")
+    state.set_state(st, "BUILD", f"human feedback {k}: round limit {old} -> {st['round_limit']}")
 
 
 def set_round_limit(job_id: str, limit: int) -> str:
@@ -229,7 +230,8 @@ def set_round_limit(job_id: str, limit: int) -> str:
         note = f"round limit {old} -> {limit}"
         st.setdefault("history", []).append({"at": util.now(), "from": st["state"], "to": st["state"], "note": note})
         state.save_state(st)
-    return f"{job_id}: {note} (round {st['round']} now)"
+    lowered = " (lowered)" if limit < old else ""
+    return f"{job_id}: {note}{lowered} (round {st['round']} now)"
 
 
 def set_priority(job_id: str, prio: str) -> None:

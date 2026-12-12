@@ -61,7 +61,8 @@ NEXT_STEP = {
 def show(job_id: str) -> str:
     st = state.load_state(job_id)
     shown = {k: v for k, v in st.items() if k != "history"}
-    out = [json.dumps(shown, indent=2), "", "history (last 5):"]
+    out = [f"round {st.get('round', 0)} of {st.get('round_limit')}", "", json.dumps(shown, indent=2), "",
+           "history (last 5):"]
     out += [f"  {h['at']}  {h['from']} -> {h['to']}  {h['note']}" for h in st["history"][-5:]]
     if st["state"] in NEXT_STEP:
         out.append(f"\nnext: {NEXT_STEP[st['state']]}")
