@@ -41,6 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("reject", "reject a parked job (reason on stdin)", job)
     add("split", "approve or cancel a builder's sub-issue split", job, ("decision", {"choices": ["approve", "cancel"]}), dry)
     add("merge", "squash-merge a MERGE_PENDING job's PR", job, dry)
+    add("rounds", "set one job's round limit (its total budget of coder rounds)", job, ("limit", {"type": int}))
     add("set", "move a job to a state", job, ("state", {}), ("--note", {}), ("--force", {"action": "store_true"}))
     add("config", "read or change editable settings", ("action", {"choices": ["get", "set"]}),
         ("key", {"nargs": "?"}), ("value", {"nargs": "?"}))
@@ -152,6 +153,8 @@ def run(args, cfg: dict) -> None:
         else:
             models.clear_profile()
             print("profile cleared: every stage uses the models in the config")
+    elif c == "rounds":
+        print(lifecycle.set_round_limit(args.job, args.limit))
     elif c == "knowledge":
         if args.action == "pull":
             print(knowledge.pull(cfg))

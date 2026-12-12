@@ -209,6 +209,24 @@ def feedback_job(st: dict, cfg: dict, text: str) -> None:
     state.set_state(st, "BUILD", f"human feedback {k}: new round budget")
 
 
+def set_round_limit(job_id: str, limit: int) -> str:
+    """Give one job a round budget of `limit` in total (the rounds it may use, counting the ones already used).
+    The config's max_rounds still applies to every other job. The change is recorded in the job's history."""
+    with state.job_lock(job_id):
+        st = state.load_state(job_id)
+        if limit < st["round"]:
+            raise FactoryError(f"{job_id} is already in round {st['round']}; the limit cannot be below that")
+        if limit > 50:
+            raise FactoryError("a round limit above 50 is not allowed")
+        old = st["round_limit"]
+        st["round_limit"] = limit
+        state.save_state(st)
+        note = f"round limit {old} -> {limit}"
+        st.setdefault("history", []).append({"at": util.now(), "from": st["state"], "to": st["state"], "note": note})
+        state.save_state(st)
+    return f"{job_id}: {note} (round {st['round']} now)"
+
+
 def set_priority(job_id: str, prio: str) -> None:
     if prio not in PRIORITIES:
         raise FactoryError(f"priority must be one of {PRIORITIES}")
