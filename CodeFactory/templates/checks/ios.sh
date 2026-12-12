@@ -11,7 +11,7 @@ PROJECT_FILE="${FACTORY_PROJECT:-__PROJECT__}"
 # available one. FACTORY_DESTINATION overrides this.
 if [ -z "${FACTORY_DESTINATION:-}" ]; then
   SIM_LIST="$(xcrun simctl list devices available | grep -E '^ +iPhone ')"
-  SIM_ID="$(printf '%s\n' "$SIM_LIST" | grep -F '(Booted)' | head -1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')"
+  SIM_ID="$(printf '%s\n' "$SIM_LIST" | grep -F '(Booted)' | head -1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' || true)"
   [ -n "$SIM_ID" ] || SIM_ID="$(printf '%s\n' "$SIM_LIST" | head -1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')"
   [ -n "$SIM_ID" ] || { echo "no iPhone simulator is available; create one in Xcode" >&2; exit 1; }
 fi
