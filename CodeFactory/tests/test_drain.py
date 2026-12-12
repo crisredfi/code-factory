@@ -11,7 +11,7 @@ CFG = {"max_parallel_jobs": 1}
 
 
 def rows(*states):
-    return {"jobs": {f"issue-{i}": {"job_id": f"issue-{i}", "issue": i, "state": s, "priority": "normal",
+    return {"jobs": {f"issue-{i}": {"job_id": f"issue-{i}", "issue": i, "state": s, "priority": "P2",
                                      "queue_pos": i, "title": "t"} for i, s in enumerate(states, 1)}}
 
 
