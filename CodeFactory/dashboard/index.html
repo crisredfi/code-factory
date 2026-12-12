@@ -423,13 +423,20 @@ function render() {
 
 // ---- drawer
 
+// Compact "stage wall (agent)" line, e.g. "BUILD 12m (agent 9m)".
+function timingLine(j) {
+  const f = (n) => (n >= 3600 ? `${Math.floor(n / 3600)}h${String(Math.floor(n % 3600 / 60)).padStart(2, '0')}m` : `${Math.floor(n / 60)}m`)
+  const t = (j.timing || []).filter((r) => r.wall_s >= 60 || r.agent_s >= 60)
+  return t.length ? 'time: ' + t.map((r) => `${esc(r.stage)} ${f(r.wall_s)} (agent ${f(r.agent_s)})`).join(', ') : ''
+}
+
 function renderDrawerHead() {
   const j = state.jobs.find((x) => x.job_id === openJob)
   if (!j) return closeDrawer()
   $('d-id').textContent = `${j.job_id} · ${j.state}${j.round ? ' · round ' + j.round : ''}`
   $('d-title').textContent = j.title
   renderStory(j)
-  $('d-meta').innerHTML = [j.url && `<a href="${esc(j.url)}" target="_blank">issue #${j.issue}</a>`, j.pr_url && `<a href="${esc(j.pr_url)}" target="_blank">PR</a>`, `reviewers: ${esc(j.reviewers.join(', '))}`].filter(Boolean).join(' · ')
+  $('d-meta').innerHTML = [j.url && `<a href="${esc(j.url)}" target="_blank">issue #${j.issue}</a>`, j.pr_url && `<a href="${esc(j.pr_url)}" target="_blank">PR</a>`, `reviewers: ${esc(j.reviewers.join(', '))}`, timingLine(j)].filter(Boolean).join(' · ')
 }
 
 async function openDrawer(id) {

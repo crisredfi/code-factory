@@ -58,11 +58,22 @@ NEXT_STEP = {
 }
 
 
+def fmt_secs(n: float) -> str:
+    n = int(n)
+    return f"{n // 3600}h{n % 3600 // 60:02d}m" if n >= 3600 else f"{n // 60}m{n % 60:02d}s"
+
+
 def show(job_id: str) -> str:
     st = state.load_state(job_id)
-    shown = {k: v for k, v in st.items() if k != "history"}
-    out = [f"round {st.get('round', 0)} of {st.get('round_limit')}", "", json.dumps(shown, indent=2), "",
-           "history (last 5):"]
+    shown = {k: v for k, v in st.items() if k not in ("history", "stages")}
+    out = [f"round {st.get('round', 0)} of {st.get('round_limit')}", "", json.dumps(shown, indent=2), ""]
+    rows = state.stage_timing(st)
+    if rows:
+        out.append(f"{'stage':<12}{'wall':>9}{'agent':>9}{'idle':>9}")
+        out += [f"{r['stage']:<12}{fmt_secs(r['wall_s']):>9}{fmt_secs(r['agent_s']):>9}{fmt_secs(r['idle_s']):>9}"
+                for r in rows]
+        out.append("")
+    out.append("history (last 5):")
     out += [f"  {h['at']}  {h['from']} -> {h['to']}  {h['note']}" for h in st["history"][-5:]]
     if st["state"] in NEXT_STEP:
         out.append(f"\nnext: {NEXT_STEP[st['state']]}")

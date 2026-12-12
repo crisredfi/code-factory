@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from . import config, knowledge, models, paths, state, util, watchdog
@@ -101,8 +102,16 @@ def run_agent(prompt: str, model: str, cwd, log: Path, cfg: dict, dry: bool,
         return f"DRY RUN: {' '.join(cmd)} (prompt {len(prompt)} chars, cwd {cwd or '.'})"
     if not shutil.which(cmd[0]):
         raise FactoryError(f"runner not found on PATH: {cmd[0]}")
-    code, _out = watchdog.run_watched(cmd, prompt, cwd, env or dict(os.environ), log, cfg["self_heal"],
-                                      **(watch or {}), stop_file=marker)
+    began = time.monotonic()
+    try:
+        code, _out = watchdog.run_watched(cmd, prompt, cwd, env or dict(os.environ), log, cfg["self_heal"],
+                                          **(watch or {}), stop_file=marker)
+    finally:
+        if job_dir is not None:
+            try:
+                state.add_agent_seconds(Path(job_dir).name, time.monotonic() - began)
+            except FactoryError:
+                pass  # timing is a record only; it never stops a run
     if marker is not None and marker.exists():
         hit = json.loads(marker.read_text())
         raise watchdog.FailFast(f"{log.name.split('-')[0]} stopped at the first failed check: "
