@@ -132,8 +132,12 @@ def base_branch(root: Path) -> str:
     return git(root, "rev-parse", "--abbrev-ref", "HEAD") or "main"
 
 
+# `xcrun` can create and delete simulators, so only its read-only forms are allowed.
+READ_ONLY_TOOLS = {"xcrun": ["Bash(xcrun simctl list:*)", "Bash(xcrun --find:*)"]}
+
+
 def with_tools(extra_args: list[str], tools: list[str]) -> list[str]:
-    allowed = [f"Bash({t}:*)" for t in tools]
+    allowed = [a for t in tools for a in READ_ONLY_TOOLS.get(t, [f"Bash({t}:*)"])]
     cut = extra_args.index("--disallowedTools")
     return extra_args[:cut] + allowed + extra_args[cut:]
 
