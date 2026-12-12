@@ -5,7 +5,7 @@ import argparse
 import json
 import sys
 
-from . import api, config, github, knowledge, lifecycle, models, queue, report, state, steps, agents, reviewers
+from . import api, config, github, knowledge, lifecycle, models, queue, report, state, steps, agents, reviewers, watchdog
 from .util import FactoryError, names_in
 
 
@@ -169,6 +169,7 @@ def run(args, cfg: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    watchdog.install_exit_guard()
     try:
         cfg = config.load()
         github.set_repo(cfg)

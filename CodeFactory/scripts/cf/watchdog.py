@@ -209,6 +209,59 @@ class Watch:
                          "no change in the worktree, the job folder or the session transcript")
 
 
+# Agents run in their own session, so killing the factory process (a SIGTERM from `timeout`, a closed terminal)
+# does not stop them. Without these two guards they became orphans, and the next tick started a second agent
+# for the same step. Every live agent is registered here; a SIGTERM/SIGINT handler stops them before the
+# factory exits, and a pid file in the job folder makes the next step refuse while an earlier agent still runs.
+_LIVE: set[int] = set()
+_LIVE_LOCK = threading.Lock()
+
+
+def _stop_live_agents() -> None:
+    with _LIVE_LOCK:
+        pids = list(_LIVE)
+    for pid in pids:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(pid, sig)
+            except ProcessLookupError:
+                break
+            time.sleep(1)
+
+
+def install_exit_guard() -> None:
+    """Stop every live agent when the factory is terminated. Call once, from the main thread."""
+    def handler(signum, _frame):
+        _stop_live_agents()
+        raise SystemExit(128 + signum)
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, handler)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _claim_job(job_dir: Path) -> Path:
+    """Refuse to start an agent while one from an earlier step still runs for this job."""
+    pidfile = job_dir / ".agent.pid"
+    if pidfile.exists():
+        try:
+            old = int(pidfile.read_text().strip())
+        except ValueError:
+            old = 0
+        if old and _alive(old):
+            raise FactoryError(f"an agent from an earlier step is still running for this job (pid {old}); "
+                               "wait for it, or let the watchdog stop it")
+    return pidfile
+
+
 def _kill_group(proc: subprocess.Popen) -> None:
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
@@ -229,8 +282,13 @@ def run_watched(cmd: list[str], prompt: str, cwd, env: dict, log: Path, heal: di
 
     stop_file is the fail-fast marker: the hook creates it when the agent's check failed. The run is killed
     within a couple of seconds of it appearing, and the caller reads the marker to see why."""
+    pidfile = _claim_job(job_dir)
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, start_new_session=True)
+    with _LIVE_LOCK:
+        _LIVE.add(proc.pid)
+    job_dir.mkdir(parents=True, exist_ok=True)
+    pidfile.write_text(str(proc.pid))
     result: dict[str, str] = {}
 
     def talk():
@@ -271,6 +329,9 @@ def run_watched(cmd: list[str], prompt: str, cwd, env: dict, log: Path, heal: di
             reason = why
             break
     reader.join(10)
+    with _LIVE_LOCK:
+        _LIVE.discard(proc.pid)
+    pidfile.unlink(missing_ok=True)
     stdout, stderr = result.get("out", ""), result.get("err", "")
     log.parent.mkdir(parents=True, exist_ok=True)
     head = f"$ {' '.join(cmd)}\n" + (f"killed by watchdog: {reason}\n" if reason else f"exit={proc.returncode}\n")
