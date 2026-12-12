@@ -27,7 +27,6 @@ from pathlib import Path
 
 FACTORY_HOME = Path(__file__).resolve().parents[2]  # CodeFactory/
 TEMPLATES = FACTORY_HOME / "templates"
-IOS_DESTINATION = "platform=iOS Simulator,name=iPhone 17"  # present in Xcode 27 simulators; check with xcrun simctl
 
 # Per stack: which checks template, the folders a build writes (never part of a change), the lint config the
 # builder must not touch, and the command-line tools the agents may run.
@@ -157,7 +156,6 @@ def render_checks(stack: str, facts: dict) -> str:
     values = {
         "__SCHEME__": facts.get("scheme", ""),
         "__PROJECT__": facts.get("project", ""),
-        "__DESTINATION__": IOS_DESTINATION,
     }
     for key, value in values.items():
         text = text.replace(key, value)

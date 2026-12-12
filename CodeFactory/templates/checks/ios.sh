@@ -7,7 +7,15 @@ cd "${FACTORY_WORKTREE:-$(dirname "$0")/..}"
 
 SCHEME="${FACTORY_SCHEME:-__SCHEME__}"
 PROJECT_FILE="${FACTORY_PROJECT:-__PROJECT__}"
-DESTINATION="${FACTORY_DESTINATION:-__DESTINATION__}"
+# The simulator is never named: any available iPhone will do. Prefer one that is already booted, else the first
+# available one. FACTORY_DESTINATION overrides this.
+if [ -z "${FACTORY_DESTINATION:-}" ]; then
+  SIM_LIST="$(xcrun simctl list devices available | grep -E '^ +iPhone ')"
+  SIM_ID="$(printf '%s\n' "$SIM_LIST" | grep -F '(Booted)' | head -1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')"
+  [ -n "$SIM_ID" ] || SIM_ID="$(printf '%s\n' "$SIM_LIST" | head -1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')"
+  [ -n "$SIM_ID" ] || { echo "no iPhone simulator is available; create one in Xcode" >&2; exit 1; }
+fi
+DESTINATION="${FACTORY_DESTINATION:-platform=iOS Simulator,id=$SIM_ID}"
 CONTAINER=(-project "$PROJECT_FILE")
 if [ -n "${FACTORY_WORKSPACE:-}" ]; then CONTAINER=(-workspace "$FACTORY_WORKSPACE"); fi
 
