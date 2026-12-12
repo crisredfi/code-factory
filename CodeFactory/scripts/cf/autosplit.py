@@ -88,7 +88,9 @@ def part_body(parent: int, i: int, k: int, secs: dict[str, str], part: list[tupl
     if secs.get("Test plan"):
         lines += ["## Test plan", "Write the tests for this part's criteria only.", secs["Test plan"], ""]
     lines += ["## Out of scope", secs.get("Out of scope", "").strip(),
-              f"- The criteria of the other parts of #{parent}.", ""]
+              f"- The criteria of the other parts of #{parent}.",
+              f"- Work already merged for #{parent}" + (f", including part #{prev} and the parts before it" if prev else "")
+              + ". Check git log and grep first; do not repeat it, build only what is missing.", ""]
     return "\n".join(lines)
 
 

@@ -310,7 +310,8 @@ PART_NOTE = ("This issue is one part of a larger issue that was split on purpose
              "Write exactly the acceptance criteria the issue lists, one for each, keeping their order. Sharpen "
              "the wording if you must, but do not add criteria and do not split one into several. Tests, docs and "
              "manual checks belong in the test plan and docs sections, not in extra criteria. Never write more than "
-             "8 criteria.")
+             "8 criteria. Also state, in the spec's out-of-scope section, which earlier merged work (parts or PRs) this "
+             "part must not repeat.")
 
 
 FINDING = re.compile(r"^\s*[-*]\s*\[must\]\s*(.+)$", re.I)

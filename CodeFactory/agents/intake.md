@@ -51,7 +51,10 @@ DIFFICULTY: NORMAL | HARD
 SCOPE: small | medium | large
 REVIEWERS_ADD: none | ux, ui, security
 REVIEWERS_DROP: none | architecture
+ALREADY_DELIVERED: none | <merged PR #n or commit sha, plus the file and test that prove it>
 ```
+
+`ALREADY_DELIVERED` is optional; leave it out unless you reject because the work already exists.
 
 Then sections, in this order:
 - `## Summary`: 3 to 5 short bullets a human can skim on the dashboard.
@@ -61,6 +64,11 @@ Then sections, in this order:
 - `## Questions`: only for NEEDS-INFO, numbered, each answerable in one line.
 
 ## Rules
+- Rejecting as "already delivered" needs proof. Verify with git (`git log --oneline --grep`, `git log -S`)
+  and Grep that the work is merged, and cite the merged PR or commit and the file and test that
+  prove it in `ALREADY_DELIVERED` and in `## Why`. The controller refuses a REJECT that cites no PR
+  or commit. If you cannot prove it, do not reject: ACCEPT or ask NEEDS-INFO. A proven duplicate is
+  marked superseded, so its epic can still complete.
 - Be strict. A vague issue is NEEDS-INFO, not ACCEPT.
 - Never invent requirements. Label your own ideas as "suggestion".
 - Write the summary and questions for the issue's author: plain, short, polite. The factory posts them on the issue.

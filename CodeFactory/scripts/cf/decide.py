@@ -37,6 +37,13 @@ def decide_intake(st: dict, cfg: dict) -> tuple[str, str]:
     if decision == "NEEDS-INFO":
         return "NEEDS_INFO", "intake needs more information from the issue author"
     if decision == "REJECT":
+        delivered = field(doc, "ALREADY_DELIVERED")
+        if delivered and delivered.lower() not in {"none", "no", "n/a"}:
+            if not re.search(r"(?:#\d+|\b[0-9a-f]{7,40}\b)", delivered):
+                raise FactoryError("intake.md rejects as already delivered but ALREADY_DELIVERED cites no merged PR (#n) "
+                                   "or commit; verify it with git/grep, or do not reject")
+            st["superseded"], st["superseded_note"] = True, delivered
+            return "REJECTED", f"intake rejected: already delivered ({delivered[:100]})"
         return "REJECTED", "intake rejected"
     if risk == "HIGH" and cfg.get("intake", {}).get("high_risk_needs_human", True):
         return "NEEDS_HUMAN", "accepted but risk HIGH: a human approves before the spec"

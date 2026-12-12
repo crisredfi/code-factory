@@ -132,8 +132,13 @@ def cancel_split(st: dict) -> None:
     state.set_state(st, "NEEDS_HUMAN", "sub-issue split cancelled")
 
 
+def _satisfied(child: dict) -> bool:
+    return child["state"] == "COMPLETE" or (child["state"] == "REJECTED" and bool(child.get("superseded")))
+
+
 def reconcile(cfg: dict) -> None:
-    """A parent waiting on children completes once every child job is COMPLETE."""
+    """A parent waiting on children completes once every child job is COMPLETE, or was rejected at intake as
+    already delivered (`superseded`). A plain REJECTED child still blocks it."""
     states = state.all_states()
     by_parent: dict[int, list[dict]] = {}
     for s in states:
@@ -142,8 +147,8 @@ def reconcile(cfg: dict) -> None:
     for s in states:
         if s["state"] == "WAITING_CHILDREN":
             kids = by_parent.get(s["issue"], [])
-            if kids and all(k["state"] == "COMPLETE" for k in kids):
-                state.set_state(s, "COMPLETE", f"all {len(kids)} sub-issues complete")
+            if kids and all(_satisfied(k) for k in kids):
+                state.set_state(s, "COMPLETE", f"all {len(kids)} sub-issues complete or already delivered")
 
 
 def reject_job(st: dict, cfg: dict, reason: str, dry: bool = False) -> None:
