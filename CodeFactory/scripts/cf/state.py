@@ -39,7 +39,7 @@ def index_row(st: dict) -> dict:
     return {
         "job_id": st["job_id"], "issue": st["issue"], "title": st["title"], "url": st.get("url", ""),
         "priority": st["priority"], "queue_pos": st["queue_pos"], "state": st["state"],
-        "parent": st.get("parent"), "risk": st.get("risk"), "round": st.get("round", 0),
+        "parent": st.get("parent"), "superseded": bool(st.get("superseded")), "risk": st.get("risk"), "round": st.get("round", 0),
         "added_at": st["created_at"], "updated_at": st["updated_at"],
     }
 
