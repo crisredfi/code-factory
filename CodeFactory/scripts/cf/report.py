@@ -6,13 +6,14 @@ import os
 import shutil
 from pathlib import Path
 
-from . import config, models, state
+from . import config, models, queue, state
 from .model import ACTIVE, COLUMNS
 from .util import waves
 
 
 def status(cfg: dict) -> str:
-    rows = list(state.load_index()["jobs"].values())
+    rows = queue.load_rows()
+    by_issue = {r["issue"]: r for r in rows}
     active = sum(1 for r in rows if r["state"] in ACTIVE)
     out = [f"capacity: {active}/{cfg['max_parallel_jobs']} active jobs", ""]
     for col in COLUMNS:
@@ -20,7 +21,10 @@ def status(cfg: dict) -> str:
         if not cards and col in {"REJECTED", "FAILED"}:
             continue
         out.append(f"{col} ({len(cards)})")
-        out += [f"  [{r['priority']}] {r['job_id']}  {r['title']}" for r in cards]
+        for r in cards:
+            out.append(f"  [{r['priority']}] {r['job_id']}  {r['title']}")
+            if col == "QUEUED" and (why := queue.blockers(r, by_issue)):
+                out.append("      blocked: " + ", ".join(why))
     state.render_board()
     return "\n".join(out)
 

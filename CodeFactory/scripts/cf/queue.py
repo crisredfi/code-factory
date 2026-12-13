@@ -140,30 +140,50 @@ def queued_sorted(rows: list[dict]) -> list[dict]:
                   key=lambda r: (PRIORITIES.index(r["priority"]), r["queue_pos"]))
 
 
-def is_blocked(row: dict, by_issue: dict[int, dict]) -> bool:
-    """A job waits while any issue it `Depends on` is missing or not COMPLETE."""
+def blockers(row: dict, by_issue: dict[int, dict]) -> list[str]:
+    """Why a job waits: each `Depends on` issue that is missing or not satisfied (see lifecycle._satisfied)."""
+    out = []
     for n in row.get("blocked_by", []) or []:
         dep = by_issue.get(n)
-        if dep is None or dep["state"] != "COMPLETE":
-            return True
-    return False
+        if dep is None:
+            out.append(f"#{n} is not in the queue")
+        elif not lifecycle._satisfied(dep):
+            out.append(f"#{n} is {dep['state']}")
+    return out
+
+
+def is_blocked(row: dict, by_issue: dict[int, dict]) -> bool:
+    """A job waits while any issue it `Depends on` is missing, unfinished, or rejected for real. COMPLETE and
+    REJECTED-as-already-delivered (`superseded`) both count as done."""
+    return bool(blockers(row, by_issue))
+
+
+def load_rows() -> list[dict]:
+    """Index rows with `blocked_by` attached. Rows written before `superseded` joined the index get it from state.json."""
+    rows = list(state.load_index()["jobs"].values())
+    for r in rows:
+        st = state.load_state(r["job_id"])
+        r["blocked_by"] = st.get("blocked_by", [])
+        if "superseded" not in r:
+            r["superseded"] = bool(st.get("superseded"))
+    return rows
 
 
 def next_jobs(cfg: dict, dry: bool = False) -> list[str]:
     """Start queued jobs (INTAKE) up to max_parallel_jobs. With dry=True, only report what would start."""
-    rows = list(state.load_index()["jobs"].values())
+    rows = load_rows()
     by_issue = {r["issue"]: r for r in rows}
-    for r in rows:
-        r["blocked_by"] = state.load_state(r["job_id"]).get("blocked_by", [])
     active = [r for r in rows if r["state"] in ACTIVE]
     free = cfg["max_parallel_jobs"] - len(active)
     if free <= 0:
         return [f"capacity full: {len(active)}/{cfg['max_parallel_jobs']} active"]
-    started = []
+    started, waiting = [], []
     for r in queued_sorted(rows):
         if free <= 0:
             break
-        if is_blocked(r, by_issue):
+        why = blockers(r, by_issue)
+        if why:
+            waiting.append(f"{r['job_id']} is blocked: " + ", ".join(why))
             continue
         if dry:
             started.append(f"would start {r['job_id']} [{r['priority']}] {r['title']}")
@@ -171,7 +191,7 @@ def next_jobs(cfg: dict, dry: bool = False) -> list[str]:
             state.set_state(state.load_state(r["job_id"]), "INTAKE", "picked from queue")
             started.append(f"started {r['job_id']} [{r['priority']}] {r['title']}")
         free -= 1
-    return started or ["nothing to start"]
+    return started or ["nothing to start"] + waiting
 
 
 def tick(cfg: dict, dry: bool, out=print) -> None:
