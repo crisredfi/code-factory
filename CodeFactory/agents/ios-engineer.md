@@ -66,6 +66,11 @@ you open a file in it; do not guess file names.
 The project's own commands win: read the "Build & Test" section of `CLAUDE.md` and `factory/checks.sh` first.
 The notes under `<ver>/tools/xcode/` say what changed in the current Xcode. Then:
 
+0. **If `factory/test.sh` exists, it is the only way you run tests.** `factory/test.sh [-only-testing:<Target>/<Suite>]`
+   (add `--ui` only if your task is about UI tests). It picks one simulator, never clones it, skips the template UI
+   tests, takes a machine-wide lock, times out, and prints only the verdict and the failing tests. Never call
+   `xcodebuild test` yourself in that project: two `xcodebuild` runs on one simulator hang each other for the whole
+   job. Steps 1-3 below are for projects that have no such script.
 1. **Find the project. Never assume it is in the repo root.**
    `find . -maxdepth 3 -name '*.xcodeproj' -not -path './.worktrees/*' -not -path '*/build/*'`
    Pass it explicitly: `-project <path>/<Name>.xcodeproj` (or `-workspace`), with `-scheme <name>`.
