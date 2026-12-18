@@ -35,7 +35,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("prioritize", "set a job priority", job, ("priority", {}))
     add("move", "move a queued job up or down", job, ("direction", {"choices": ["up", "down"]}))
     add("reviewers", "override a job's reviewer set", job, ("names", {"nargs": "*"}), ("--reset", {"action": "store_true"}))
-    add("feedback", "send a needs-human job back to the builder (text on stdin)", job)
+    add("feedback", "send a job back to the builder with instructions (text on stdin); works from NEEDS_HUMAN, BUILD, REVIEW, FAILED", job)
+    add("restart", "restart a stuck, failed or parked job in a new round; optional text on stdin", job)
     add("hold", "take a queued job out of the queue (it is not deleted)", job)
     add("release", "put a held job back in the queue", job)
     add("clean", "delete the checkouts of finished jobs (branches are kept); --derived-data also deletes Xcode build folders of projects that no longer exist", ("--derived-data", {"action": "store_true"}), dry)
@@ -119,6 +120,9 @@ def run(args, cfg: dict) -> None:
     elif c == "feedback":
         lifecycle.feedback_job(state.load_state(args.job), cfg, sys.stdin.read())
         print(f"{args.job}: back to build")
+    elif c == "restart":
+        lifecycle.restart_job(state.load_state(args.job), cfg, "" if sys.stdin.isatty() else sys.stdin.read())
+        print(f"{args.job}: restarted in a new round")
     elif c == "reject":
         lifecycle.reject_job(state.load_state(args.job), cfg, sys.stdin.read())
         print(f"{args.job}: rejected")

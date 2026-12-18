@@ -15,7 +15,7 @@ transition is validated against `TRANSITIONS` and recorded in the job's `state.j
 | REVIEW | Review | yes | every reviewer in the job's set | all verdicts in, `BLOCK` / `CHANGES` / PASS decided |
 | SPLIT_REVIEW | Split review | no | human | `split approve` (→ WAITING_CHILDREN) or `split cancel` (→ NEEDS_HUMAN) |
 | WAITING_CHILDREN | Waiting for sub-issues | no | sub-issue jobs | every child COMPLETE |
-| NEEDS_HUMAN | Needs human | no | human | feedback (→ BUILD), merge, reject, or `set` |
+| NEEDS_HUMAN | Needs human | no | human | feedback or `restart` (→ BUILD), merge, reject, or `set` |
 | MERGE_PENDING | Merge pending | no | human, or the factory when `auto_merge.enabled` | `merge` → COMPLETE |
 | COMPLETE | Complete | no | — | terminal |
 | REJECTED | Rejected | no | — | terminal |
@@ -39,6 +39,8 @@ QUEUED ──next──▶ INTAKE ──ACCEPT, risk≠HIGH (worktree created)�
    │                                                    │
    │       all PASS, risk ≤ auto_merge.max_risk ──────▶ MERGE_PENDING ──merge──▶ COMPLETE
    └─ NEEDS_HUMAN: feedback ──▶ BUILD with a fresh round budget
+      (`feedback` and `restart` also work from BUILD, REVIEW and FAILED, so a stuck job needs no `set` first;
+       they are refused while an agent for the job is still running)
 ```
 
 ## Rounds

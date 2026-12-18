@@ -193,11 +193,38 @@ def reset_stale_run(st: dict) -> None:
     st.update(worktree=None, phase=None, round=0, gate=None, done=[], error_streak=0, last_error=None)
 
 
+FEEDBACK_FROM = ("NEEDS_HUMAN", "BUILD", "REVIEW", "FAILED")
+RESTART_TEXT = ("Restart: the previous run of this job was stopped or stuck. Read build.md and the last round's "
+                "files, check the worktree with `git status`, and continue from where it left off.")
+
+
+def agent_running(st: dict) -> int:
+    """The pid of a live agent for this job, or 0. A restart must not start a second agent beside it."""
+    from . import watchdog
+    pidfile = state.job_dir(st["job_id"]) / ".agent.pid"
+    try:
+        pid = int(pidfile.read_text().strip())
+    except (OSError, ValueError):
+        return 0
+    return pid if watchdog._alive(pid) else 0
+
+
 def feedback_job(st: dict, cfg: dict, text: str) -> None:
-    if st["state"] != "NEEDS_HUMAN":
-        raise FactoryError(f"{st['job_id']} is {st['state']}, not NEEDS_HUMAN")
+    """Send a job back to the builder with a human's instructions. Works from NEEDS_HUMAN, and also from BUILD,
+    REVIEW and FAILED, so a stuck or failed job restarts with one command instead of `set ... NEEDS_HUMAN` first.
+    A BUILD job whose agent is still running is refused: stop that agent first."""
+    if st["state"] not in FEEDBACK_FROM:
+        raise FactoryError(f"{st['job_id']} is {st['state']}; feedback works from {', '.join(FEEDBACK_FROM)}")
     if not text.strip():
         raise FactoryError("no feedback text")
+    if st["state"] != "NEEDS_HUMAN":
+        pid = agent_running(st)
+        if pid:
+            raise FactoryError(f"{st['job_id']} has an agent running (pid {pid}); wait for it or let the "
+                               "watchdog stop it, then send the feedback again")
+        if not st.get("worktree") or not Path(st["worktree"]).exists():
+            raise FactoryError(f"{st['job_id']} has no worktree to restart in")
+    st["error_streak"], st["last_error"] = 0, None
     d = state.job_dir(st["job_id"])
     k = len(list(d.glob("feedback-*.md"))) + 1
     (d / f"feedback-{k}.md").write_text(f"# Feedback {k}\n\n{text.strip()}\n")
@@ -213,6 +240,11 @@ def feedback_job(st: dict, cfg: dict, text: str) -> None:
     st["round_limit"] = max(old, st["round"] + cfg["max_rounds"])  # feedback never lowers an existing limit
     st["phase"] = "revise"
     state.set_state(st, "BUILD", f"human feedback {k}: round limit {old} -> {st['round_limit']}")
+
+
+def restart_job(st: dict, cfg: dict, text: str = "") -> None:
+    """`factory restart <job>`: feedback with a default text, for a job that is stuck, failed or parked."""
+    feedback_job(st, cfg, text.strip() or RESTART_TEXT)
 
 
 def set_round_limit(job_id: str, limit: int) -> str:

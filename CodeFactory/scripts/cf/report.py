@@ -55,9 +55,9 @@ def profile(cfg: dict) -> str:
 
 
 NEXT_STEP = {
-    "INTAKE": "step (intake)", "SPEC": "step (spec-writer)", "BUILD": "step (builder)",
-    "REVIEW": "step (reviewers)", "SPLIT_REVIEW": "split approve | split cancel",
-    "NEEDS_HUMAN": "feedback | reject | set", "NEEDS_INFO": "answer on the issue; sync picks it up",
+    "INTAKE": "step (intake)", "SPEC": "step (spec-writer)", "BUILD": "step (builder) | restart (if stuck)",
+    "REVIEW": "step (reviewers) | restart", "SPLIT_REVIEW": "split approve | split cancel",
+    "NEEDS_HUMAN": "feedback | restart | reject | set", "FAILED": "restart | reject", "NEEDS_INFO": "answer on the issue; sync picks it up",
     "MERGE_PENDING": "merge", "WAITING_CHILDREN": "wait for sub-issues",
 }
 
