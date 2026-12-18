@@ -30,6 +30,7 @@ class Drain(unittest.TestCase):
         def index():
             return snapshots[min(calls["ran"], len(snapshots) - 1)]
         with mock.patch.object(queue, "run_tick", fake_tick), \
+                mock.patch.object(queue.alerts, "idle"), \
                 mock.patch.object(queue.state, "load_index", index), \
                 mock.patch.object(queue.state, "load_state", lambda j: {"blocked_by": list(blocked)}):
             n = queue.drain(CFG, out=out.append, sleep=sleeps.append, **kw)

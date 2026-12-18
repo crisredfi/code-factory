@@ -69,6 +69,8 @@ def set_state(st: dict, to: str, note: str = "", force: bool = False) -> None:
     render_board()
     from . import notify  # lazy: notify depends on state
     notify.transitioned(st, frm, to, note)
+    from . import alerts
+    alerts.parked(st, frm, to, note)
 
 
 def _roll_visit(st: dict, to: str) -> None:

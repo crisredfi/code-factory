@@ -9,6 +9,7 @@ Cases: a merge whose local branch delete fails still ends COMPLETE; a killed fac
 """
 import json
 import os
+os.environ.setdefault("CODEFACTORY_NO_NOTIFY", "1")  # tests never pop notifications
 import signal
 import stat
 import subprocess

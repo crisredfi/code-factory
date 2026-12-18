@@ -107,7 +107,7 @@ class Drain(unittest.TestCase):
                 raise r
             return r
         idx = lambda: snaps[min(calls["n"], len(snaps) - 1)]  # noqa: E731
-        with mock.patch.object(queue, "run_tick", fake_tick), mock.patch.object(queue.state, "load_index", idx), \
+        with mock.patch.object(queue, "run_tick", fake_tick), mock.patch.object(queue.alerts, "idle"), mock.patch.object(queue.state, "load_index", idx), \
                 mock.patch.object(queue.state, "load_state", lambda j: {"blocked_by": []}):
             try:
                 n = queue.drain({"max_parallel_jobs": 1}, out=out.append, sleep=lambda s: None, **kw)

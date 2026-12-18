@@ -32,3 +32,14 @@ launchctl bootout gui/$(id -u)/com.codefactory.<project>           # stop it
 ```
 
 Output goes to `factory/.state/driver.log`. `KeepAlive` restarts the driver if the process dies.
+
+## Alerts (`factory/.state/alerts.log`)
+
+When a job parks (NEEDS_HUMAN, SPLIT_REVIEW, MERGE_PENDING, FAILED), and when `drain` ends with jobs it cannot
+move, one line goes to `factory/.state/alerts.log` and a macOS notification is shown (`osascript`). Config:
+
+    "alerts": {"enabled": true, "macos": true}
+
+No notification when `CI` is set, off macOS, or when `CODEFACTORY_NO_NOTIFY` is set; the log line is always
+written while `enabled`. A NEEDS_HUMAN caused by a permission refusal names the refused command and the
+`--allowedTools` entry that fixes it. The idle alert repeats only when the set of leftover jobs changes.

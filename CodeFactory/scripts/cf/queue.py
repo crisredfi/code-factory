@@ -8,7 +8,7 @@ import re
 import time
 from pathlib import Path
 
-from . import github, lifecycle, locks, paths, reviewers, state, util
+from . import alerts, github, lifecycle, locks, paths, reviewers, state, util
 from .model import ACTIVE, PRIORITIES
 from .util import FactoryError
 
@@ -375,6 +375,8 @@ def drain(cfg: dict, dry: bool = False, max_ticks: int = 200, wait: int = 5, max
         out(f"drain: {len(left)} job(s) left that the factory cannot move by itself:")
         for line in left:
             out(f"  {line}")
+    if not dry:
+        alerts.idle(cfg, left)
     return ran
 
 

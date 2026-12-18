@@ -119,6 +119,10 @@
     "enabled": true,
     "max_risk": "HIGH"
   },
+  "alerts": {
+    "enabled": true,
+    "macos": true
+  },
   "fail_fast": {
     "enabled": true
   },
