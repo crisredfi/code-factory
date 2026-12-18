@@ -8,7 +8,7 @@ import re
 import time
 from pathlib import Path
 
-from . import github, lifecycle, paths, reviewers, state, util
+from . import github, lifecycle, locks, paths, reviewers, state, util
 from .model import ACTIVE, PRIORITIES
 from .util import FactoryError
 
@@ -283,6 +283,8 @@ def run_tick(cfg: dict, dry: bool = False, out=print) -> bool:
         try:
             write_scheduler(last_at=util.now(), last_result="running", last_lines=[])
             try:
+                if not dry:
+                    locks.clear_stale(log)
                 auto_prune(cfg, dry, log)
                 tick(cfg, dry, log)
             except Exception as e:
@@ -295,27 +297,68 @@ def run_tick(cfg: dict, dry: bool = False, out=print) -> bool:
 
 
 def drain_pending(cfg: dict) -> bool:
-    """True while a job is in an ACTIVE state or a queued job could start now (a dry look, nothing changes)."""
+    """True while a job is in an ACTIVE state, a queued job could start now, or an answered NEEDS_INFO job could
+    resume (a dry look, nothing changes). Queued jobs count as work: a driver that only watched the active
+    states once stopped with four jobs still queued."""
     rows = list(state.load_index()["jobs"].values())
     if any(r["state"] in ACTIVE for r in rows):
         return True
-    return any(l.startswith("would start") for l in next_jobs(cfg, True))
+    if any(l.startswith("would start") for l in next_jobs(cfg, True)):
+        return True
+    return any(r["state"] == "NEEDS_INFO" and state.load_state(r["job_id"]).get("answered") for r in rows)
+
+
+PARKED_NEXT = {
+    "NEEDS_HUMAN": "send `feedback`, `merge`, `reject`, or `set`",
+    "SPLIT_REVIEW": "`split approve` or `split cancel`",
+    "MERGE_PENDING": "`merge`",
+    "NEEDS_INFO": "waiting for the author to answer on the issue",
+    "WAITING_CHILDREN": "waiting for its sub-issues",
+}
+
+
+def idle_report(cfg: dict) -> list[str]:
+    """What is left when the driver has nothing it can do: parked jobs (and what each needs) and queued jobs that
+    cannot start (and why). Empty when nothing is left."""
+    rows = load_rows()
+    by_issue = {r["issue"]: r for r in rows}
+    lines = []
+    for r in rows:
+        if r["state"] in PARKED_NEXT:
+            lines.append(f"{r['job_id']} is {r['state']}: {PARKED_NEXT[r['state']]}  ({r['title']})")
+        elif r["state"] == "QUEUED":
+            why = blockers(r, by_issue)
+            lines.append(f"{r['job_id']} is QUEUED" + (": blocked, " + ", ".join(why) if why else ": waiting for a free slot"))
+    return lines
 
 
 def drain(cfg: dict, dry: bool = False, max_ticks: int = 200, wait: int = 5, max_lock_waits: int = 60,
-          out=print, sleep=time.sleep) -> int:
+          max_crashes: int = 3, out=print, sleep=time.sleep) -> int:
     """Tick until no job is active and no queued job can start, so a job runs on to a parked state with no gaps.
 
     Ticks never overlap: run_tick returns False while another holds the lock, then we wait `wait` seconds and try
-    again, up to `max_lock_waits` times in a row. `max_ticks` caps the ticks that ran. A dry run does one tick,
-    because a dry tick changes nothing. SIGTERM and SIGINT end the process through watchdog.install_exit_guard.
-    Returns the number of ticks that ran."""
-    ran = waits = 0
+    again, up to `max_lock_waits` times in a row. `max_ticks` caps the ticks that ran. A tick that raises is
+    logged and retried after `wait` seconds; `max_crashes` crashes in a row end the drain with an error.
+    A dry run does one tick, because a dry tick changes nothing. SIGTERM and SIGINT end the process through
+    watchdog.install_exit_guard. Ends with a summary of what is left. Returns the number of ticks that ran."""
+    ran = waits = crashes = 0
+    if not dry:
+        locks.clear_stale(out)
     while drain_pending(cfg):
         if ran >= max_ticks:
             out(f"drain: stopped at --max-ticks {max_ticks}; work remains")
             break
-        if not run_tick(cfg, dry, out):
+        try:
+            ok = run_tick(cfg, dry, out)
+        except Exception as e:  # a crashed tick must not end the driver; the next tick starts clean
+            crashes += 1
+            out(f"drain: tick crashed ({type(e).__name__}: {e}); crash {crashes} of {max_crashes}")
+            if crashes >= max_crashes:
+                raise FactoryError(f"drain: {max_crashes} ticks crashed in a row; last: {e}")
+            sleep(wait)
+            continue
+        crashes = 0
+        if not ok:
             waits += 1
             if waits > max_lock_waits:
                 raise FactoryError(f"drain: another tick held the lock for {max_lock_waits} tries; giving up")
@@ -327,4 +370,38 @@ def drain(cfg: dict, dry: bool = False, max_ticks: int = 200, wait: int = 5, max
             break
     else:
         out(f"drain: done after {ran} tick(s); nothing active, nothing startable")
+    left = idle_report(cfg)
+    if left:
+        out(f"drain: {len(left)} job(s) left that the factory cannot move by itself:")
+        for line in left:
+            out(f"  {line}")
     return ran
+
+
+def watch(cfg: dict, interval: int = 60, dry: bool = False, out=print, sleep=time.sleep,
+          sync=None, should_stop=lambda: False) -> int:
+    """The long-running driver: sync from GitHub, drain, sleep `interval` seconds, repeat until stopped.
+    A failure in sync or drain is logged and the loop goes on, so one bad hour never ends the night.
+    Returns the number of rounds. Run it from launchd (see docs/DRIVER.md) or a terminal."""
+    sync = sync or (lambda: sync_quietly(cfg))
+    rounds = 0
+    while not should_stop():
+        rounds += 1
+        try:
+            out(sync())
+            drain(cfg, dry, out=out, sleep=sleep)
+        except FactoryError as e:
+            out(f"watch: round {rounds} failed: {e}")
+        except Exception as e:
+            out(f"watch: round {rounds} crashed ({type(e).__name__}: {e})")
+        if should_stop():
+            break
+        sleep(interval)
+    return rounds
+
+
+def sync_quietly(cfg: dict) -> str:
+    try:
+        return sync(cfg)
+    except FactoryError as e:
+        return f"sync failed: {e}"

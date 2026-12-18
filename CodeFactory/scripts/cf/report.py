@@ -135,3 +135,29 @@ def doctor(cfg: dict) -> str:
               "run install.py on this project to generate it from templates/checks/")
     out.append("\nall checks passed" if ok else "\nsome checks failed")
     return "\n".join(out)
+
+
+def launchd_plist() -> str:
+    """A LaunchAgent that keeps `factory drain --watch` running for this project (see docs/DRIVER.md)."""
+    from . import paths
+    wrapper = paths.CONFIG_DIR / "bin" / "factory"
+    label = "com.codefactory." + paths.PROJECT.name.lower().replace(" ", "-") if paths.PROJECT else "com.codefactory.driver"
+    log = paths.STATE / "driver.log"
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>{label}</string>
+  <key>ProgramArguments</key><array>
+    <string>{wrapper}</string><string>drain</string><string>--watch</string>
+  </array>
+  <key>WorkingDirectory</key><string>{paths.PROJECT}</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:{Path.home()}/.local/bin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>{log}</string>
+  <key>StandardErrorPath</key><string>{log}</string>
+</dict></plist>
+"""

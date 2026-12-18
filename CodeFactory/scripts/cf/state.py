@@ -5,6 +5,7 @@ Every write to a job goes through save_state(), so state.json and the index neve
 from __future__ import annotations
 
 import fcntl
+import os
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -185,12 +186,22 @@ def job_lock(job_id: str):
     """Non-blocking per-job lock: one step at a time per job, across processes."""
     path = job_dir(job_id) / ".lock"
     path.parent.mkdir(parents=True, exist_ok=True)
-    fh = open(path, "w")
-    try:
-        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    while True:
+        fh = open(path, "w")
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fh.close()
+            raise FactoryError(f"{job_id} is already being stepped by another process")
+        # locks.clear_stale may have removed the file between open and flock: then this lock is on a deleted
+        # file, and a second process could lock the new one. Lock again on the file that is really there.
+        try:
+            same = os.fstat(fh.fileno()).st_ino == os.stat(path).st_ino
+        except FileNotFoundError:
+            same = False
+        if same:
+            break
         fh.close()
-        raise FactoryError(f"{job_id} is already being stepped by another process")
     try:
         yield
     finally:
