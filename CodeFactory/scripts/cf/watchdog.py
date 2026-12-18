@@ -13,6 +13,13 @@ Two more rules came from a night of hangs where the agent never produced a thing
   was blocked at launch, for example by a permission prompt nobody answered). It is stuck at once, instead of
   after the full silence limit. Off when `launch_grace_s` is 0 or absent. A run that used any real CPU, or
   changed a file, is never judged by this rule.
+- A shell tool call that hangs is killed on its own. An agent ran `test.sh | tail -20`; an orphaned `sleep` kept the
+  pipe open, the tool call never returned, and the agent sat at 0% CPU for 15 minutes. The agent's tree still had
+  a live child, so nothing looked wrong. After `tool_stuck_after_s` (default 300) of silence, if the only live
+  descendants are shell tool calls (and the processes sharing their process group), the watchdog kills the
+  process group of that tool call, not the agent. The agent sees the call return and carries on. After
+  `max_tool_kills` (default 2) such kills, or when there is no tool call to kill, the normal SUSPECT -> STUCK
+  path applies and the agent is restarted.
 - When a run turns SUSPECT, and again just before it is killed, a snapshot of its process tree is saved next
   to its log (`<log>.snapshot.txt`): process states, network connections and a short stack sample. The next
   hang then leaves evidence of what it was waiting on.
@@ -161,6 +168,79 @@ def transcript_stamp(folder: Path | None) -> str:
         return ""
 
 
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
+
+
+def process_table() -> list[tuple[int, int, int, float, str]]:
+    """(pid, ppid, pgid, cpu seconds, command name) for every process."""
+    res = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,time=,comm="], capture_output=True, text=True)
+    rows = []
+    for line in res.stdout.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 5:
+            continue
+        try:
+            rows.append((int(parts[0]), int(parts[1]), int(parts[2]), parse_cputime(parts[3]),
+                         os.path.basename(parts[4])))
+        except ValueError:
+            continue
+    return rows
+
+
+def tool_calls(rows: list[tuple[int, int, int, float, str]], root: int) -> list[dict]:
+    """The shell tool calls running under the agent `root`: shells whose parent is not itself a shell in the
+    tree. Each is {"pgid", "cpu", "pids"}: its process group (which includes orphans that were reparented to
+    init but still hold the call's pipes), and the CPU and pids of the whole group plus the shell's subtree.
+    Returns [] when something other than a shell tool call is running under the agent (an MCP server, a
+    language server, ...): the watchdog then cannot tell a hung call from a quiet helper, and does not guess."""
+    kids: dict[int, list[int]] = {}
+    info = {r[0]: r for r in rows}
+    for pid, ppid, *_ in rows:
+        kids.setdefault(ppid, []).append(pid)
+    below, stack = [], list(kids.get(root, []))
+    while stack:
+        pid = stack.pop()
+        below.append(pid)
+        stack.extend(kids.get(pid, []))
+    top = [pid for pid in kids.get(root, []) if info[pid][4] in SHELLS]
+    if not top or len(top) != len(kids.get(root, [])):
+        return []
+    calls = []
+    for shell in top:
+        members, stack = set(), [shell]
+        while stack:
+            pid = stack.pop()
+            if pid not in members:
+                members.add(pid)
+                stack.extend(kids.get(pid, []))
+        pgid = info[shell][2]
+        members |= {r[0] for r in rows if r[2] == pgid and pgid not in (0, 1, info[root][2])}
+        calls.append({"pgid": pgid, "pids": sorted(members),
+                      "cpu": sum(info[p][3] for p in members if p in info)})
+    return calls
+
+
+def kill_tool_group(call: dict, root_pgid: int) -> list[int]:
+    """Kill one hung tool call: its process group, then any member that was left in another group. Never the
+    agent's own group. Returns the pids that were signalled."""
+    pgid, hit = call["pgid"], []
+    if pgid > 1 and pgid != root_pgid:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(pgid, sig)
+                hit.append(pgid)
+            except (ProcessLookupError, PermissionError):
+                break
+            time.sleep(0.5)
+    for pid in call["pids"]:
+        try:
+            os.kill(pid, signal.SIGKILL)
+            hit.append(pid)
+        except (ProcessLookupError, PermissionError):
+            pass
+    return hit
+
+
 class Watch:
     """Judges one running agent. `check()` is called on every poll and returns ("ACTIVE" | "SUSPECT" | "STUCK", reason)."""
 
@@ -176,6 +256,10 @@ class Watch:
         self.suspect_since: float | None = None
         self.cpu0, self.fp0 = self.cpu, self.fp
         self.got_going = False  # becomes True once the run used real CPU or changed a file
+        self.tool_kills = 0
+        self.tool_cpu: dict[int, float] = {}  # pgid -> group CPU at the last look
+        self.tool_idle_since: dict[int, float] = {}
+        self.table = process_table
 
     def check(self) -> tuple[str, str]:
         now = self.clock()
@@ -195,6 +279,9 @@ class Watch:
                              "and changed nothing (blocked at launch?)")
         if elapsed >= self.heal["max_run_s"]:
             return "STUCK", f"ran {int(elapsed)}s, over max_run_s={self.heal['max_run_s']}"
+        hung = self.hung_tool_call(now, idle)
+        if hung:
+            return "TOOL_STUCK", hung
         limit = self.heal["local_stuck_after_s" if self.local else "stuck_after_s"]
         if idle < limit:
             return "ACTIVE", f"idle {int(idle)}s"
@@ -207,6 +294,54 @@ class Watch:
             return "SUSPECT", f"no progress for {int(idle)}s, still checking"
         return "STUCK", (f"no progress for {int(idle)}s: no CPU in the agent's processes, "
                          "no change in the worktree, the job folder or the session transcript")
+
+    def hung_tool_call(self, now: float, idle: float) -> str | None:
+        """A reason string when a shell tool call has done nothing for `tool_stuck_after_s` while the whole
+        agent was quiet, else None. Sets `self.hung` to the calls to kill."""
+        after = self.heal.get("tool_stuck_after_s", 300)
+        self.hung: list[dict] = []
+        if not after or self.tool_kills >= self.heal.get("max_tool_kills", 2):
+            return None
+        try:
+            rows = self.table()
+        except OSError:
+            return None
+        calls = tool_calls(rows, self.pid)
+        seen = set()
+        for call in calls:
+            g = call["pgid"]
+            seen.add(g)
+            if g in self.tool_cpu and abs(call["cpu"] - self.tool_cpu[g]) > CPU_EPSILON_S:
+                self.tool_idle_since[g] = now
+            self.tool_cpu[g] = call["cpu"]
+            if now - self.tool_idle_since.setdefault(g, now - idle) >= after:
+                self.hung.append(call)
+        for g in list(self.tool_cpu):
+            if g not in seen:
+                self.tool_cpu.pop(g, None)
+                self.tool_idle_since.pop(g, None)
+        if not self.hung or idle < after:
+            self.hung = []
+            return None
+        return (f"a tool call has been idle for {int(idle)}s with no CPU (process group "
+                f"{', '.join(str(c['pgid']) for c in self.hung)}); killing the call, not the agent")
+
+    def tool_killed(self) -> list[int]:
+        """Kill the hung tool calls found by the last check and let the agent start its idle clock again."""
+        root_pgid = self.root_pgid()
+        hit = [p for call in self.hung for p in kill_tool_group(call, root_pgid)]
+        self.tool_kills += 1
+        self.last_active = self.clock()
+        self.suspect_since = None
+        self.tool_cpu.clear()
+        self.tool_idle_since.clear()
+        return hit
+
+    def root_pgid(self) -> int:
+        try:
+            return os.getpgid(self.pid)
+        except OSError:
+            return self.pid
 
 
 # Agents run in their own session, so killing the factory process (a SIGTERM from `timeout`, a closed terminal)
@@ -307,6 +442,7 @@ def run_watched(cmd: list[str], prompt: str, cwd, env: dict, log: Path, heal: di
             fh.write(text)
 
     last_check = 0.0
+    tool_kills: list[str] = []
     while reader.is_alive():
         reader.join(min(2.0, heal["poll_s"]) if stop_file else heal["poll_s"])
         if not reader.is_alive():
@@ -319,6 +455,13 @@ def run_watched(cmd: list[str], prompt: str, cwd, env: dict, log: Path, heal: di
             continue
         last_check = time.monotonic()
         verdict, why = watch.check()
+        if verdict == "TOOL_STUCK":
+            save_snapshot(snapshot(proc.pid, f"tool call hung: {why}"))
+            hit = watch.tool_killed()
+            save_snapshot(f"\nkilled hung tool call {watch.tool_kills} of "
+                          f"{heal.get('max_tool_kills', 2)}: signalled {hit}\n")
+            tool_kills.append(why)
+            continue
         if verdict == "SUSPECT" and not suspect_saved:
             suspect_saved = True
             save_snapshot(snapshot(proc.pid, f"suspect: {why}"))
@@ -334,7 +477,7 @@ def run_watched(cmd: list[str], prompt: str, cwd, env: dict, log: Path, heal: di
     pidfile.unlink(missing_ok=True)
     stdout, stderr = result.get("out", ""), result.get("err", "")
     log.parent.mkdir(parents=True, exist_ok=True)
-    head = f"$ {' '.join(cmd)}\n" + (f"killed by watchdog: {reason}\n" if reason else f"exit={proc.returncode}\n")
+    head = f"$ {' '.join(cmd)}\n" + "".join(f"killed hung tool call: {t}\n" for t in tool_kills) + (f"killed by watchdog: {reason}\n" if reason else f"exit={proc.returncode}\n")
     log.write_text(f"{head}--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}\n")
     if reason:
         raise Stuck(reason)

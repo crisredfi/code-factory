@@ -28,6 +28,8 @@
     "poll_s": 15,
     "confirm_s": 60,
     "stuck_after_s": 900,
+    "tool_stuck_after_s": 300,
+    "max_tool_kills": 2,
     "local_stuck_after_s": 900,
     "max_run_s": 10800,
     "max_retries": 2,
