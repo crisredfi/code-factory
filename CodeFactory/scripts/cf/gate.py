@@ -201,6 +201,34 @@ def ensure_worktree(st: dict, cfg: dict) -> Path:
     return wt
 
 
+def restore_local_state(wt: Path, patterns: list[str]) -> list[str]:
+    """Undo changes to TRACKED local-state files (plugin state a hook rewrites during the session, for example)
+    with `git checkout HEAD -- <file>`. These are never the agent's work, and a finished, passing job was once
+    failed with "the worktree has uncommitted changes" because of them. Untracked files are left to the dirty check,
+    which already ignores local state. Returns the restored paths."""
+    out = util.git(wt, "status", "--porcelain").splitlines()
+    paths = [l[3:].strip().strip('"') for l in out
+             if not l.startswith("??") and " -> " not in l and is_local_state(l[3:].strip().strip('"'), patterns)]
+    if paths:
+        util.git(wt, "checkout", "HEAD", "--", *paths)
+    return paths
+
+
+def dirty_advice(lines: list[str]) -> str:
+    """The exact files and the commands that clear them, for the builder to act on."""
+    files = [l[3:].strip().strip('"') for l in lines]
+    untracked = [f for l, f in zip(lines, files) if l.startswith("??")]
+    tracked = [f for l, f in zip(lines, files) if not l.startswith("??")]
+    steps = []
+    if tracked or untracked:
+        steps.append("if they are part of the work: `git add " + " ".join(files[:8]) + "` then `git commit`")
+    if tracked:
+        steps.append("if they are not: `git checkout HEAD -- " + " ".join(tracked[:8]) + "`")
+    if untracked:
+        steps.append("untracked files you do not want: `rm " + " ".join(untracked[:8]) + "`")
+    return "; ".join(steps)
+
+
 def drop_local_state(wt: Path, base: str, patterns: list[str]) -> list[str]:
     """Take local tool state out of the job's branch with one new commit. The files stay on disk.
 
@@ -331,13 +359,20 @@ def run_gate(st: dict, cfg: dict) -> str:
         removed = drop_local_state(wt, base, cfg.get("local_state_paths", []))
     except FactoryError as e:
         problems.append(str(e))
+    try:
+        restored = restore_local_state(wt, cfg.get("local_state_paths", []))
+        if restored:
+            notes.append("restored tracked local tool state the session had rewritten: " + ", ".join(restored))
+    except FactoryError as e:
+        problems.append(str(e))
     head = git(wt, "rev-parse", "HEAD").strip()
     # Untracked local tool state (agent memory, Xcode workspace) is not uncommitted work: it is never committed.
     patterns = cfg.get("local_state_paths", [])
     dirty = [l for l in git(wt, "status", "--porcelain").splitlines()
              if not (l.startswith("?? ") and is_local_state(l[3:].strip(), patterns))]
     if dirty:
-        problems.append("the worktree has uncommitted changes: " + "; ".join(l[3:] for l in dirty[:5]))
+        problems.append("the worktree has uncommitted changes: " + "; ".join(l[3:] for l in dirty[:5])
+                        + ". To clear them: " + dirty_advice(dirty[:5]))
     ahead = int(git(wt, "rev-list", "--count", f"origin/{base}..HEAD").strip() or 0)
     if ahead == 0:
         problems.append(f"{st['branch']} has no commits on top of origin/{base}")
