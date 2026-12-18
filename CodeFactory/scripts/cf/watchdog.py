@@ -248,17 +248,33 @@ def _alive(pid: int) -> bool:
     return True
 
 
+def process_age_s(pid: int) -> float | None:
+    """Seconds since the process started (`ps etime`), or None if it cannot be read."""
+    res = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True)
+    text = res.stdout.strip()
+    return parse_cputime(text) if text else None
+
+
+def agent_pid_is_stale(pidfile: Path) -> str | None:
+    """Why `.agent.pid` no longer names a running agent, or None while it does."""
+    try:
+        pid = int(pidfile.read_text().strip())
+    except (ValueError, OSError):
+        return "it holds no pid"
+    if not _alive(pid):
+        return f"pid {pid} is not running"
+    age = process_age_s(pid)  # the process began after the file was written: the pid was reused
+    if age is not None and time.time() - age > pidfile.stat().st_mtime + 2:
+        return f"pid {pid} was reused by a process that started after the agent"
+    return None
+
+
 def _claim_job(job_dir: Path) -> Path:
     """Refuse to start an agent while one from an earlier step still runs for this job."""
     pidfile = job_dir / ".agent.pid"
-    if pidfile.exists():
-        try:
-            old = int(pidfile.read_text().strip())
-        except ValueError:
-            old = 0
-        if old and _alive(old):
-            raise FactoryError(f"an agent from an earlier step is still running for this job (pid {old}); "
-                               "wait for it, or let the watchdog stop it")
+    if pidfile.exists() and agent_pid_is_stale(pidfile) is None:
+        raise FactoryError(f"an agent from an earlier step is still running for this job (pid {pidfile.read_text().strip()}); "
+                           "wait for it, or let the watchdog stop it")
     return pidfile
 
 
