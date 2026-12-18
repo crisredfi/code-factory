@@ -14,6 +14,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import sys
+import os
+os.environ.setdefault("CODEFACTORY_NO_NOTIFY", "1")  # tests never pop notifications
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from cf import paths, util, config, state, reviewers, steps, queue, lifecycle, api, agents  # noqa: E402
