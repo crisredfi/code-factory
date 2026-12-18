@@ -155,6 +155,16 @@ def build_config(root: Path, stack: str, facts: dict) -> dict:
     cfg["protected_paths"] = cfg["protected_paths"] + info["protected"]
     cfg["test_registration"] = facts.get("test_registration", [])
     cfg["runner"]["extra_args"] = with_tools(cfg["runner"]["extra_args"], info["tools"])
+    # The project's own test entry point (named in CLAUDE.md/AGENTS.md, or factory/test.sh) must be runnable by the
+    # headless builder, or the first job parks in NEEDS_HUMAN. doctor checks the same thing.
+    from . import preflight
+    test, _ = preflight.mandated_test_command({}, root)
+    if test:
+        cfg["test_command"] = test
+        args = cfg["runner"]["extra_args"]
+        cut = args.index("--disallowedTools")
+        add = [r for r in (f"Bash({test}:*)", f"Bash(bash {test}:*)") if r not in args]
+        cfg["runner"]["extra_args"] = args[:cut] + add + args[cut:]
     return cfg
 
 

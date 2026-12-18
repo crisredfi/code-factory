@@ -169,7 +169,10 @@ def run(args, cfg: dict) -> None:
     elif c == "serve":
         api.serve(args.port)
     elif c == "doctor":
-        print(report.doctor_gate(cfg) if args.gate else report.doctor(cfg))
+        text = report.doctor_gate(cfg) if args.gate else report.doctor(cfg)
+        print(text)
+        if "[FAIL]" in text:
+            raise FactoryError("doctor found problems (see the [FAIL] lines above)")
 
 
 def main(argv: list[str] | None = None) -> int:

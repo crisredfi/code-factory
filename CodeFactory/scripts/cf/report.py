@@ -133,5 +133,8 @@ def doctor(cfg: dict) -> str:
         check("checks script is executable", checks.exists() and os.access(checks, os.X_OK), str(checks))
         check("checks script is not the placeholder", checks.exists() and "PLACEHOLDER" not in checks.read_text(),
               "run install.py on this project to generate it from templates/checks/")
+    from . import preflight
+    for label, good, detail in preflight.problems(cfg, paths.PROJECT):
+        check(label, good, detail)
     out.append("\nall checks passed" if ok else "\nsome checks failed")
     return "\n".join(out)
